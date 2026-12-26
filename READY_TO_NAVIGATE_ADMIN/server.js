@@ -73,20 +73,22 @@ app.use((req, res) => {
   res.sendFile(path.join(publicDir, 'index.html'));
 });
 
-// Start Server
-const server = app.listen(PORT, '0.0.0.0', () => {
-  console.log(`======================================================`);
-  console.log(`  READY TO NAVIGATE – ADMIN CONTROL CENTER`);
-  console.log(`  Server running at: http://localhost:${PORT}/`);
-  console.log(`  API Base:         http://localhost:${PORT}/api/v1/`);
-  console.log(`  Health Check:     http://localhost:${PORT}/api/v1/health`);
-  console.log(`======================================================`);
-});
+// Start local HTTP server only when executed directly (not when imported by Vercel serverless)
+if (require.main === module && !process.env.VERCEL) {
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    console.log(`======================================================`);
+    console.log(`  READY TO NAVIGATE – ADMIN CONTROL CENTER`);
+    console.log(`  Server running at: http://localhost:${PORT}/`);
+    console.log(`  API Base:         http://localhost:${PORT}/api/v1/`);
+    console.log(`  Health Check:     http://localhost:${PORT}/api/v1/health`);
+    console.log(`======================================================`);
+  });
 
-// Graceful termination
-process.on('SIGTERM', () => {
-  console.log('[Server] SIGTERM received. Shutting down gracefully...');
-  server.close(() => process.exit(0));
-});
+  // Graceful termination
+  process.on('SIGTERM', () => {
+    console.log('[Server] SIGTERM received. Shutting down gracefully...');
+    server.close(() => process.exit(0));
+  });
+}
 
 module.exports = app;

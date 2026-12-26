@@ -6,12 +6,21 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { STRICT_ADMIN_EMAIL } = require('./constants');
 
-const DB_DIR = path.join(__dirname, '..', 'database');
+const SOURCE_DB_DIR = path.join(__dirname, '..', 'database');
+const SOURCE_DB_PATH = path.join(SOURCE_DB_DIR, 'admin_control_center.db');
+const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+
+const DB_DIR = IS_SERVERLESS ? path.join('/tmp', 'ready_to_navigate_admin_db') : SOURCE_DB_DIR;
 if (!fs.existsSync(DB_DIR)) {
   fs.mkdirSync(DB_DIR, { recursive: true });
 }
 
 const DB_PATH = path.join(DB_DIR, 'admin_control_center.db');
+if (IS_SERVERLESS && !fs.existsSync(DB_PATH) && fs.existsSync(SOURCE_DB_PATH)) {
+  try {
+    fs.copyFileSync(SOURCE_DB_PATH, DB_PATH);
+  } catch (_) {}
+}
 const db = new DatabaseSync(DB_PATH);
 
 // Enable foreign keys and WAL mode for reliability
