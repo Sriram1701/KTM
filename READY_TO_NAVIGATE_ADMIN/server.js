@@ -26,6 +26,22 @@ initDatabase();
 
 const app = express();
 
+// Restore original URL path when invoked via Vercel rewrite (?__path=...)
+app.use((req, res, next) => {
+  const qIndex = req.url.indexOf('?');
+  if (qIndex !== -1) {
+    const params = new URLSearchParams(req.url.slice(qIndex + 1));
+    const forwardedPath = params.get('__path');
+    if (forwardedPath !== null) {
+      params.delete('__path');
+      const normalizedPath = forwardedPath.startsWith('/') ? forwardedPath : `/${forwardedPath}`;
+      const remainingQs = params.toString();
+      req.url = remainingQs ? `${normalizedPath}?${remainingQs}` : normalizedPath;
+    }
+  }
+  next();
+});
+
 // Security & Parsing Middleware
 app.use(cors({
   origin: '*',

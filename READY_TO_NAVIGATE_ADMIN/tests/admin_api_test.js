@@ -96,6 +96,9 @@ async function runTests() {
     assert(googleCfg.status === 200, 'Google config endpoint returns HTTP 200');
     assert(googleCfg.body.allowedEmail === STRICT_ADMIN_EMAIL, `Allowed admin email is ${STRICT_ADMIN_EMAIL}`);
 
+    const rewrittenCfg = await makeRequest('/api/index?__path=/api/v1/auth/google-config');
+    assert(rewrittenCfg.status === 200 && rewrittenCfg.body.allowedEmail === STRICT_ADMIN_EMAIL, 'Vercel __path rewrite resolves API endpoint cleanly');
+
     // Legacy password login must be blocked
     const passwordAttempt = await makeRequest('/api/v1/auth/login', {
       method: 'POST',
