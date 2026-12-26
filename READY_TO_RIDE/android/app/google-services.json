@@ -1,0 +1,55 @@
+{
+  "project_info": {
+    "project_number": "25725645349",
+    "project_id": "ready-to-navigate",
+    "storage_bucket": "ready-to-navigate.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:25725645349:android:e58e584bd6e2e94b94c5cc",
+        "android_client_info": {
+          "package_name": "com.readytonavigate.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "25725645349-mm5n6vio4he6suov7sc81cg883cmgupg.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.readytonavigate.app",
+            "certificate_hash": "f86f24420e92a08433659384b62bea605942ba98"
+          }
+        },
+        {
+          "client_id": "25725645349-nqp836amk4fjeqg25ir4da34qu6kb89s.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.readytonavigate.app",
+            "certificate_hash": "fc7ffa87a7704bd4c4d92edae3f23c771fca1bd7"
+          }
+        },
+        {
+          "client_id": "25725645349-ta2iun1nduqkb8auv4gtbvm4vqhkm4m8.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBkb-LjKvgAfNbKpkokskGqzSgeX0ew5Ks"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "25725645349-ta2iun1nduqkb8auv4gtbvm4vqhkm4m8.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

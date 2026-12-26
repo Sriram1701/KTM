@@ -1,0 +1,52 @@
+# Flutter & Dart (READY_TO_RIDE)
+.dart_tool/
+READY_TO_RIDE/.dart_tool/
+READY_TO_RIDE/build/
+READY_TO_RIDE/.pub/
+READY_TO_RIDE/.pub-cache/
+READY_TO_RIDE/.flutter-plugins
+READY_TO_RIDE/.flutter-plugins-dependencies
+
+# Legacy references
+ktm_vibe_app/
+
+# Android build & secrets
+READY_TO_RIDE/android/.gradle/
+READY_TO_RIDE/android/build/
+READY_TO_RIDE/android/local.properties
+READY_TO_RIDE/android/app/build/
+READY_TO_RIDE/android/app/debug/
+READY_TO_RIDE/android/app/profile/
+READY_TO_RIDE/android/app/release/
+
+# APK & App Bundle binary build artifacts
+*.apk
+*.aab
+
+# IDE & OS
+.vscode/
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+*.log
+
+# Node.js
+node_modules/
+**/node_modules/
+READY_TO_RIDE/functions/dist/
+
+# Local secrets & signing
+READY_TO_RIDE/android/key.properties
+*.jks
+*.keystore
+.env
+.env.*
+
+# Local caches & large diagnostic/video dumps (kept on disk, not pushed to GitHub)
+READY_TO_RIDE/.firebase/
+READY_TO_RIDE/investigation_videos/
+READY_TO_RIDE/logcat_*.txt
+READY_TO_RIDE/subscription_screen.txt
+*.mp4
+

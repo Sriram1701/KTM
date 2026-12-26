@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Account &amp; Data Deletion — READY TO NAVIGATE</title>
+  <meta name="description" content="How to permanently delete your READY TO NAVIGATE account and associated data in-app or by contacting support.">
+  <link rel="icon" type="image/png" href="/assets/images/favicon.png">
+  <link rel="stylesheet" href="/assets/css/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container nav-bar">
+      <a class="brand-link" href="/">
+        <img class="brand-logo" src="/assets/images/ready_to_navigate_logo.png" alt="READY TO NAVIGATE logo" width="40" height="40">
+        <span class="brand-wordmark">
+          <span class="brand-kicker">READY TO</span>
+          <span class="brand-title">NAVIGATE</span>
+        </span>
+      </a>
+
+      <button class="nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="primary-nav">
+        Menu
+      </button>
+
+      <nav id="primary-nav" aria-label="Primary navigation">
+        <ul class="nav-links" data-nav-menu>
+          <li><a href="/">Home</a></li>
+          <li><a href="/privacy">Privacy Policy</a></li>
+          <li><a href="/delete-account" aria-current="page">Account Deletion</a></li>
+          <li><a href="/terms">Terms</a></li>
+          <li><a href="/support">Support</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="doc-header">
+      <div class="container">
+        <h1>Account &amp; Data Deletion</h1>
+        <p class="doc-meta">READY TO NAVIGATE (<code>com.readytonavigate.app</code>)</p>
+      </div>
+    </section>
+
+    <article class="container doc-body">
+      <h2>1. How to Delete Your Account In-App (Recommended)</h2>
+      <p>If READY TO NAVIGATE is installed on your Android device, you can delete your account directly:</p>
+      <ol>
+        <li>Open <strong>READY TO NAVIGATE</strong> and go to <strong>Settings → Account → Delete Account</strong> (or open <strong>Profile &amp; Rider Account → DELETE ACCOUNT</strong>).</li>
+        <li>Review the permanent deletion warning and check the confirmation box.</li>
+        <li>Complete <strong>Google Account Re-authentication</strong> when prompted to verify ownership.</li>
+        <li>Wait for confirmation that your server and local account data have been deleted.</li>
+      </ol>
+
+      <h2>2. Requesting Deletion If You Uninstalled the App</h2>
+      <p>
+        If you no longer have the app installed, email <a href="mailto:readytonavigatesupport@gmail.com?subject=Account%20Deletion%20Request">readytonavigatesupport@gmail.com</a> from the <strong>registered Google email address</strong> associated with your account using the subject line:
+      </p>
+      <div class="callout">
+        <strong>Subject:</strong> <code>Account Deletion Request</code>
+      </div>
+      <p>
+        <strong>Please note:</strong> Email requests do not trigger automated deletion; they are reviewed and processed manually by our support team after verifying account ownership.
+      </p>
+
+      <h2>3. What Data Is Deleted</h2>
+      <ul>
+        <li><strong>Firebase Authentication Account:</strong> Your Firebase Auth user record (UID, email, display name, photo URL) is permanently deleted.</li>
+        <li><strong>Server-Side Account Data (Firestore):</strong> All documents and nested subcollections under <code>users/{uid}</code> (including <code>users/{uid}/entitlements/ad_free</code>) are recursively deleted.</li>
+        <li><strong>Local App Data (When Deleted In-App):</strong> Your local rider profile, garage bikes, fuel logs, expense logs, maintenance logs, service reminders, ride history, notifications, active ride checkpoints, saved places, local diagnostic logs/queued payloads, and local support tickets are cleared from the device.</li>
+      </ul>
+
+      <h2>4. What Data Is Retained &amp; Exceptions</h2>
+      <ul>
+        <li><strong>Anti-Fraud &amp; Security Records:</strong> Server-only SHA-256 hashed purchase-token ownership records (<code>purchase_tokens</code>) and Real-Time Developer Notification idempotency records (<code>processed_rtdn</code>) are retained for anti-fraud and security purposes (for example, to prevent a previously used Google Play purchase token from being claimed by a different account). These records do not store raw purchase tokens, email addresses, or display names.</li>
+        <li><strong>User-Exported Backups:</strong> JSON backup files that you manually exported to your device or cloud storage are not automatically deleted.</li>
+      </ul>
+
+      <div class="callout callout-warn">
+        <p>
+          <strong>Important Google Play Subscription Notice:</strong> Deleting your READY TO NAVIGATE account does <strong>not</strong> automatically cancel an active Google Play subscription. To stop future billing, you must cancel your subscription separately in <strong>Google Play Store → Payments &amp; subscriptions → Subscriptions</strong> before or after deleting your account.
+        </p>
+      </div>
+
+      <h2>5. Need Help?</h2>
+      <p>
+        If an in-app deletion fails due to a network issue, you can safely retry from the error dialog. For further assistance, contact <a href="mailto:readytonavigatesupport@gmail.com">readytonavigatesupport@gmail.com</a>.
+      </p>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <strong>READY TO NAVIGATE</strong>
+        <ul class="footer-links">
+          <li><a href="/">Home</a></li>
+          <li><a href="/privacy">Privacy Policy</a></li>
+          <li><a href="/delete-account">Account Deletion</a></li>
+          <li><a href="/terms">Terms &amp; Conditions</a></li>
+          <li><a href="/support">Support</a></li>
+        </ul>
+      </div>
+      <p class="footer-note">
+        Independent motorcycle companion application. Support: <a href="mailto:readytonavigatesupport@gmail.com">readytonavigatesupport@gmail.com</a>.
+      </p>
+    </div>
+  </footer>
+
+  <script src="/assets/js/main.js"></script>
+</body>
+</html>

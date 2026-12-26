@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>READY TO NAVIGATE – Admin Control Center</title>
+  <link rel="stylesheet" href="/css/admin.css">
+</head>
+<body>
+
+  <!-- Authentication Login View -->
+  <div id="login-view" style="display: none; min-height: 100vh; width: 100vw; align-items: center; justify-content: center; background: radial-gradient(circle at center, #181B26, #0D0E12);">
+    <div style="width: 100%; max-width: 400px; padding: 32px; background-color: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 16px; box-shadow: 0 12px 40px rgba(0,0,0,0.6);">
+      <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 24px;">
+        <div class="logo-badge">RN</div>
+        <div>
+          <h2 style="font-size: 16px; font-weight: 900; letter-spacing: 0.8px; font-style: italic; color: #fff;">READY TO NAVIGATE</h2>
+          <span style="font-size: 10px; font-weight: 700; color: var(--accent-orange); letter-spacing: 1px;">ADMIN CONTROL CENTER</span>
+        </div>
+      </div>
+
+      <div style="background: rgba(255,102,0,0.08); border: 1px solid rgba(255,102,0,0.25); border-radius: 8px; padding: 10px; margin-bottom: 20px; font-size: 11.5px; color: #FF9944;">
+        🔐 <strong>Authorized Staff Only:</strong> Access requires role-based credentials. Every administrative session and login attempt is cryptographically audited.
+      </div>
+
+      <form id="login-form">
+        <div class="form-group">
+          <label class="form-label">Admin Username or Email</label>
+          <input type="text" id="login-username" class="form-control" placeholder="superadmin" required autocomplete="username">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Password</label>
+          <input type="password" id="login-password" class="form-control" placeholder="••••••••••••••••" required autocomplete="current-password">
+        </div>
+        <button type="submit" id="btn-login-submit" class="btn btn-primary" style="width: 100%; justify-content: center; padding: 11px; font-size: 13px; font-weight: 800; margin-top: 8px;">
+          SECURE SIGN IN
+        </button>
+      </form>
+
+      <div style="margin-top: 20px; font-size: 11px; color: var(--text-muted); text-align: center;">
+        Initial setup: <code style="color: var(--accent-orange);">superadmin</code> / <code style="color: var(--accent-orange);">Admin@Ready2Nav!2026</code>
+      </div>
+    </div>
+  </div>
+
+  <!-- Authenticated Admin Layout -->
+  <div id="app-layout" style="display: flex;">
+    
+    <!-- Left Responsive Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="logo-badge">RN</div>
+        <div class="logo-text">
+          <h1>READY TO NAVIGATE</h1>
+          <span>ADMIN CONTROL CENTER</span>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section-title">Core Monitoring</div>
+        <a class="nav-item active" data-view="dashboard">
+          <span class="icon">📊</span> Dashboard Overview
+        </a>
+        <a class="nav-item" data-view="users">
+          <span class="icon">👥</span> User Management
+        </a>
+        <a class="nav-item" data-view="downloads">
+          <span class="icon">📥</span> Downloads & Installs
+        </a>
+
+        <div class="nav-section-title">Diagnostics & Quality</div>
+        <a class="nav-item" data-view="bugs">
+          <span class="icon">🐞</span> Bugs & Crashes
+        </a>
+        <a class="nav-item" data-view="diagnostics">
+          <span class="icon">🔬</span> Diagnostic Reports
+        </a>
+        <a class="nav-item" data-view="support">
+          <span class="icon">🎫</span> Support Tickets
+        </a>
+        <a class="nav-item" data-view="compatibility">
+          <span class="icon">🏍️</span> Bike & Device Matrix
+        </a>
+
+        <div class="nav-section-title">Feature Services</div>
+        <a class="nav-item" data-view="maps">
+          <span class="icon">🗺️</span> Google Maps Health
+        </a>
+        <a class="nav-item" data-view="voice">
+          <span class="icon">🎙️</span> Voice Assistant Health
+        </a>
+        <a class="nav-item" data-view="versions">
+          <span class="icon">🏷️</span> App Versions & Releases
+        </a>
+        <a class="nav-item" data-view="notifications">
+          <span class="icon">📢</span> Announcements
+        </a>
+
+        <div class="nav-section-title">Administration & Security</div>
+        <a class="nav-item" data-view="system">
+          <span class="icon">⚙️</span> System Health
+        </a>
+        <a class="nav-item" data-view="admins">
+          <span class="icon">🛡️</span> Admin Users & Roles
+        </a>
+        <a class="nav-item" data-view="audit">
+          <span class="icon">📜</span> Audit Logs
+        </a>
+        <a class="nav-item" data-view="exports">
+          <span class="icon">📤</span> Reports & Exports
+        </a>
+        <a class="nav-item" data-view="settings">
+          <span class="icon">🔧</span> Settings & Integrations
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-profile-widget">
+          <div class="avatar" id="sidebar-avatar">SA</div>
+          <div class="user-info">
+            <div class="user-name" id="sidebar-name">Super Administrator</div>
+            <div class="user-role" id="sidebar-role">SUPER ADMIN</div>
+          </div>
+          <button id="btn-logout" title="Sign out" style="background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 16px;">
+            🚪
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Stage -->
+    <main class="main-wrapper">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="btn-mobile-toggle" id="btn-toggle-sidebar">☰</button>
+          <div class="page-title">
+            <h2 id="current-view-title">Dashboard Overview</h2>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="live-pill">
+            <span class="live-dot"></span> API LIVE
+          </div>
+          <button id="btn-refresh-data" class="btn btn-secondary btn-sm" title="Refresh current view">
+            🔄 Refresh
+          </button>
+          <div style="font-size: 11.5px; color: var(--text-muted);" id="live-clock">
+            --:--:--
+          </div>
+        </div>
+      </header>
+
+      <div class="content-body" id="view-container">
+        <!-- Dynamic module views injected here by app.js -->
+      </div>
+    </main>
+
+  </div>
+
+  <!-- Reusable Inspection Modal -->
+  <div class="modal-overlay" id="common-modal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="modal-title">Inspection</h3>
+        <button class="modal-close" id="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body" id="modal-body">
+        <!-- Content injected dynamically -->
+      </div>
+      <div class="modal-footer" id="modal-footer">
+        <button class="btn btn-secondary" id="modal-cancel-btn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container"></div>
+
+  <!-- Client Application Script -->
+  <script src="/js/app.js"></script>
+</body>
+</html>

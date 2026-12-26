@@ -1,0 +1,28 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Authenticated riders may read only their own Ad-Free entitlement document.
+    // All client-side writes are strictly denied; only Admin SDK Cloud Functions may modify entitlements.
+    match /users/{uid}/entitlements/{entitlementId} {
+      allow read: if request.auth != null
+        && request.auth.uid == uid
+        && entitlementId == 'ad_free';
+      allow create, update, delete: if false;
+    }
+
+    // Internal purchase token ownership & RTDN idempotency records are server-only.
+    match /purchase_tokens/{tokenHash} {
+      allow read, write: if false;
+    }
+
+    match /processed_rtdn/{messageId} {
+      allow read, write: if false;
+    }
+
+    // Default deny for all other paths.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
