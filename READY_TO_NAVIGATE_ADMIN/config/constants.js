@@ -5,6 +5,8 @@ module.exports = {
   PORT: process.env.PORT || 5000,
   JWT_SECRET: process.env.JWT_SECRET || 'ready-to-navigate-secret-key-2026-audit-center-secure',
   JWT_EXPIRES_IN_HOURS: 8,
+  STRICT_ADMIN_EMAIL: (process.env.ALLOWED_ADMIN_EMAIL || 'lovelysriram1712@gmail.com').trim().toLowerCase(),
+  GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID || '25725645349-ta2iun1nduqkb8auv4gtbvm4vqhkm4m8.apps.googleusercontent.com',
   
   // 5 Canonical Roles
   ROLES: {

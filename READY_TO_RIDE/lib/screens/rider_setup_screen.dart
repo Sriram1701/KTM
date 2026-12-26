@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../providers/app_state.dart';
 import '../services/auth_service.dart';
 import '../services/telemetry_service.dart';
+import '../services/user_sync_service.dart';
 import '../theme/ktm_theme.dart';
 import '../widgets/bikeville_motion.dart';
 
@@ -63,7 +64,19 @@ class _RiderSetupScreenState extends State<RiderSetupScreen> {
     });
 
     try {
-      await context.read<AppStateProvider>().setRiderName(trimmed);
+      final appState = context.read<AppStateProvider>();
+      await appState.setRiderName(trimmed);
+      final currentUser = AuthService.instance.currentUser;
+      // Fire-and-forget sync to Admin User Management without blocking offline riders
+      UserSyncService.instance
+          .syncRiderProfile(
+            id: currentUser?.uid,
+            riderName: trimmed,
+            email: currentUser?.email,
+            bikeModel: appState.activeBike.model,
+            bikeNickname: appState.activeBike.nickname,
+          )
+          .catchError((_) => false);
       final setupMethod =
           (_initialGooglePrefill != null && trimmed == _initialGooglePrefill)
               ? 'google_prefill'

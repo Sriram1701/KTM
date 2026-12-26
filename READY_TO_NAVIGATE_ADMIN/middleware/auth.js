@@ -1,6 +1,6 @@
 // Authentication & Role-Based Access Control Middleware
 const crypto = require('node:crypto');
-const { JWT_SECRET, ROLE_PERMISSIONS } = require('../config/constants');
+const { JWT_SECRET, ROLE_PERMISSIONS, STRICT_ADMIN_EMAIL } = require('../config/constants');
 const { db } = require('../config/database');
 
 // Lightweight JWT sign/verify using node:crypto without external native deps
@@ -54,13 +54,21 @@ function requireAuth(req, res, next) {
     return res.status(401).json({ error: 'Unauthorized: Token is invalid or has expired' });
   }
 
-  // Ensure user still exists & is active
-  const user = db.prepare('SELECT id, username, role, is_active FROM admin_users WHERE id = ?').get(decoded.id);
+  // Ensure user still exists, is active, and strictly matches STRICT_ADMIN_EMAIL
+  const user = db.prepare('SELECT id, username, email, role, is_active FROM admin_users WHERE id = ?').get(decoded.id);
   if (!user || user.is_active !== 1) {
     return res.status(401).json({ error: 'Unauthorized: Account deactivated or does not exist' });
   }
 
-  req.user = { ...decoded, role: user.role };
+  const tokenEmail = (decoded.email || '').trim().toLowerCase();
+  const dbEmail = (user.email || '').trim().toLowerCase();
+  if (tokenEmail !== STRICT_ADMIN_EMAIL || dbEmail !== STRICT_ADMIN_EMAIL) {
+    return res.status(403).json({
+      error: `Forbidden: Admin access is strictly restricted to ${STRICT_ADMIN_EMAIL}`
+    });
+  }
+
+  req.user = { ...decoded, email: user.email, role: user.role };
   next();
 }
 

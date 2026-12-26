@@ -4,6 +4,7 @@ const { DatabaseSync } = require('node:sqlite');
 const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
+const { STRICT_ADMIN_EMAIL } = require('./constants');
 
 const DB_DIR = path.join(__dirname, '..', 'database');
 if (!fs.existsSync(DB_DIR)) {
@@ -253,43 +254,49 @@ function hashPassword(password, salt) {
 }
 
 function seedSuperAdmin() {
-  const existing = db.prepare('SELECT count(*) as count FROM admin_users').get();
-  if (existing.count === 0) {
+  const now = new Date().toISOString();
+
+  // Strict single-Gmail policy: deactivate any admin account not matching STRICT_ADMIN_EMAIL
+  db.prepare('UPDATE admin_users SET is_active = 0 WHERE LOWER(email) != ?').run(STRICT_ADMIN_EMAIL);
+
+  const authorized = db.prepare('SELECT id FROM admin_users WHERE LOWER(email) = ?').get(STRICT_ADMIN_EMAIL);
+  if (!authorized) {
     const salt = crypto.randomBytes(16).toString('hex');
-    const passwordHash = hashPassword('Admin@Ready2Nav!2026', salt);
-    const now = new Date().toISOString();
+    const passwordHash = hashPassword(crypto.randomBytes(32).toString('hex'), salt);
+    const adminId = 'admin-super-primary';
 
     db.prepare(`
       INSERT INTO admin_users (id, username, email, password_hash, salt, role, full_name, is_active, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
     `).run(
-      'admin-super-001',
-      'superadmin',
-      'admin@readytonavigate.com',
+      adminId,
+      STRICT_ADMIN_EMAIL,
+      STRICT_ADMIN_EMAIL,
       passwordHash,
       salt,
       'super_admin',
-      'System Super Administrator',
+      'Primary Admin',
       now
     );
 
-    // Seed audit log
     db.prepare(`
       INSERT INTO system_audit_logs (log_id, admin_id, admin_username, action, entity_type, entity_id, details, ip_address, timestamp)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
-      'audit-seed-001',
-      'admin-super-001',
+      `audit-seed-${Date.now()}`,
+      adminId,
       'system',
-      'INITIALIZE_SUPERADMIN',
+      'INITIALIZE_STRICT_GOOGLE_ADMIN',
       'admin_users',
-      'admin-super-001',
-      'Initial default Super Admin provisioned securely with PBKDF2-SHA512.',
+      adminId,
+      `Provisioned strict passwordless Google Admin access for ${STRICT_ADMIN_EMAIL} only.`,
       '127.0.0.1',
       now
     );
 
-    console.log('[Database] Default Super Admin provisioned (username: superadmin).');
+    console.log(`[Database] Strict Google Super Admin provisioned (${STRICT_ADMIN_EMAIL}).`);
+  } else {
+    db.prepare("UPDATE admin_users SET is_active = 1, role = 'super_admin' WHERE id = ?").run(authorized.id);
   }
 }
 

@@ -13,7 +13,10 @@
   // DOM Elements
   const loginView = document.getElementById('login-view');
   const appLayout = document.getElementById('app-layout');
-  const loginForm = document.getElementById('login-form');
+  const loginErrorBox = document.getElementById('login-error-box');
+  const allowedAdminEmailEl = document.getElementById('allowed-admin-email');
+  const googleBtnContainer = document.getElementById('google-signin-btn-container');
+  const googleFallbackBtn = document.getElementById('btn-google-fallback');
   const viewContainer = document.getElementById('view-container');
   const viewTitle = document.getElementById('current-view-title');
   const liveClock = document.getElementById('live-clock');
@@ -125,9 +128,107 @@
     }
   }
 
+  function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  let googleInitStarted = false;
+
+  async function setupGoogleSignIn() {
+    if (googleInitStarted) return;
+    googleInitStarted = true;
+
+    try {
+      const res = await fetch('/api/v1/auth/google-config');
+      const cfg = await res.json();
+      if (allowedAdminEmailEl && cfg.allowedEmail) {
+        allowedAdminEmailEl.textContent = cfg.allowedEmail;
+      }
+
+      const renderGsi = () => {
+        if (!window.google || !window.google.accounts || !window.google.accounts.id) {
+          return false;
+        }
+        window.google.accounts.id.initialize({
+          client_id: cfg.clientId,
+          callback: handleGoogleCredentialResponse,
+          auto_select: false,
+          cancel_on_tap_outside: true
+        });
+        if (googleBtnContainer) {
+          googleBtnContainer.innerHTML = '';
+          window.google.accounts.id.renderButton(googleBtnContainer, {
+            theme: 'filled_black',
+            size: 'large',
+            shape: 'pill',
+            text: 'continue_with',
+            width: 320
+          });
+        }
+        return true;
+      };
+
+      if (!renderGsi()) {
+        let attempts = 0;
+        const timer = setInterval(() => {
+          attempts++;
+          if (renderGsi() || attempts > 20) {
+            clearInterval(timer);
+            if (attempts > 20 && googleFallbackBtn) {
+              googleFallbackBtn.style.display = 'inline-flex';
+              googleFallbackBtn.onclick = () => {
+                showLoginError('Google Sign-In script could not load. Verify internet connectivity and Authorized JavaScript Origins for this URL.');
+              };
+            }
+          }
+        }, 250);
+      }
+    } catch (err) {
+      showLoginError(`Unable to load Google Sign-In configuration: ${err.message}`);
+    }
+  }
+
+  function showLoginError(message) {
+    if (!loginErrorBox) return;
+    if (!message) {
+      loginErrorBox.style.display = 'none';
+      loginErrorBox.textContent = '';
+      return;
+    }
+    loginErrorBox.style.display = 'block';
+    loginErrorBox.textContent = message;
+  }
+
+  async function handleGoogleCredentialResponse(response) {
+    showLoginError('');
+    try {
+      const data = await api('/auth/google', {
+        method: 'POST',
+        body: JSON.stringify({ credential: response.credential })
+      });
+
+      authToken = data.token;
+      currentUser = data.user;
+      localStorage.setItem('rn_admin_token', authToken);
+      showToast(`Welcome, ${currentUser.email}!`);
+      showAppLayout();
+      updateUserSidebar();
+      loadView('dashboard');
+    } catch (err) {
+      showLoginError(err.message || 'Access denied.');
+    }
+  }
+
   function showLoginView() {
     loginView.style.display = 'flex';
     appLayout.style.display = 'none';
+    setupGoogleSignIn();
   }
 
   function showAppLayout() {
@@ -137,39 +238,19 @@
 
   function updateUserSidebar() {
     if (!currentUser) return;
-    document.getElementById('sidebar-name').textContent = currentUser.full_name || currentUser.username;
+    document.getElementById('sidebar-name').textContent = currentUser.full_name || currentUser.email || currentUser.username;
     document.getElementById('sidebar-role').textContent = (currentUser.role || 'ADMIN').toUpperCase().replace('_', ' ');
     const initials = (currentUser.full_name || currentUser.username).slice(0, 2).toUpperCase();
     document.getElementById('sidebar-avatar').textContent = initials;
   }
 
-  loginForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const username = document.getElementById('login-username').value.trim();
-    const password = document.getElementById('login-password').value;
-
-    try {
-      const data = await api('/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ username, password })
-      });
-
-      authToken = data.token;
-      currentUser = data.user;
-      localStorage.setItem('rn_admin_token', authToken);
-      showToast(`Welcome back, ${currentUser.full_name}!`);
-      showAppLayout();
-      updateUserSidebar();
-      loadView('dashboard');
-    } catch (err) {
-      // Handled in api()
-    }
-  });
-
   function logout() {
     authToken = null;
     currentUser = null;
     localStorage.removeItem('rn_admin_token');
+    if (window.google && window.google.accounts && window.google.accounts.id) {
+      window.google.accounts.id.disableAutoSelect();
+    }
     showLoginView();
   }
 
@@ -381,45 +462,69 @@
   }
 
   // 2. USER MANAGEMENT MODULE
+  let usersSearchQuery = '';
+  let usersStatusFilter = 'all';
+
   async function renderUsers() {
     try {
-      const data = await api('/users?limit=50');
+      const params = new URLSearchParams({ limit: '100', status: usersStatusFilter });
+      if (usersSearchQuery.trim()) {
+        params.set('search', usersSearchQuery.trim());
+      }
+      const data = await api(`/users?${params.toString()}`);
       viewContainer.innerHTML = `
         <div class="panel">
-          <div class="panel-header">
-            <div class="panel-title">Registered Motorcycle Riders (${data.pagination.total})</div>
-            <div style="font-size: 11px; color: var(--text-muted);">Voluntary Profile Opt-in</div>
+          <div class="panel-header" style="flex-wrap: wrap; gap: 12px;">
+            <div>
+              <div class="panel-title">Registered Motorcycle Riders (${data.pagination.total})</div>
+              <div style="font-size: 11px; color: var(--text-muted);">Manage riders synced from READY TO NAVIGATE or added manually</div>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+              <input type="text" id="users-search-input" class="form-control" style="width: 210px; padding: 7px 10px; font-size: 12px;" placeholder="Search name, email, bike..." value="${escapeHtml(usersSearchQuery)}">
+              <select id="users-status-filter" class="form-control" style="width: 145px; padding: 7px 10px; font-size: 12px;">
+                <option value="all" ${usersStatusFilter === 'all' ? 'selected' : ''}>All Status</option>
+                <option value="active" ${usersStatusFilter === 'active' ? 'selected' : ''}>Active</option>
+                <option value="inactive" ${usersStatusFilter === 'inactive' ? 'selected' : ''}>Inactive</option>
+                <option value="deletion_pending" ${usersStatusFilter === 'deletion_pending' ? 'selected' : ''}>Deletion Pending</option>
+              </select>
+              <button class="btn btn-primary btn-sm" id="btn-add-rider">+ Add Rider</button>
+            </div>
           </div>
           <div class="table-responsive">
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Account ID</th>
                   <th>Rider Name</th>
-                  <th>Registered Motorcycle</th>
+                  <th>Email</th>
+                  <th>Motorcycle</th>
                   <th>App Version</th>
                   <th>Status</th>
-                  <th>Registered Date</th>
+                  <th>Last Active</th>
                   <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                ${data.users.length === 0 ? '<tr><td colspan="7" style="text-align: center; color: var(--text-muted);">No registered riders in database yet. New profiles will appear here as users save their profile.</td></tr>' :
+                ${data.users.length === 0 ? '<tr><td colspan="7" style="text-align: center; color: var(--text-muted);">No matching riders found. Riders sync automatically when they sign in or can be added above.</td></tr>' :
                   data.users.map(u => `
                     <tr>
-                      <td><code>${u.id}</code></td>
-                      <td><strong>${u.rider_name}</strong></td>
-                      <td>${u.bike_model ? `${u.bike_model} (${u.bike_nickname || 'Default'})` : '<span style="color: var(--text-muted);">Not provided</span>'}</td>
-                      <td>${u.app_version}</td>
-                      <td><span class="badge ${u.status}">${u.status}</span></td>
-                      <td>${new Date(u.registered_at).toLocaleDateString()}</td>
                       <td>
-                        <button class="btn btn-secondary btn-sm" onclick="window.inspectUser('${u.id}')">Inspect</button>
-                        ${u.status !== 'deletion_pending' ? `
-                          <button class="btn btn-danger btn-sm" onclick="window.requestUserDeletion('${u.id}', '${u.rider_name}')">Request Deletion</button>
-                        ` : `
-                          <button class="btn btn-danger btn-sm" onclick="window.purgeUser('${u.id}', '${u.rider_name}')">Purge Data</button>
-                        `}
+                        <strong>${escapeHtml(u.rider_name)}</strong>
+                        <div style="font-size: 10.5px; color: var(--text-muted);"><code>${escapeHtml(u.id)}</code></div>
+                      </td>
+                      <td>${u.email ? escapeHtml(u.email) : '<span style="color: var(--text-muted);">Not shared</span>'}</td>
+                      <td>${u.bike_model ? `${escapeHtml(u.bike_model)} (${escapeHtml(u.bike_nickname || 'Default')})` : '<span style="color: var(--text-muted);">Not provided</span>'}</td>
+                      <td>${escapeHtml(u.app_version)}</td>
+                      <td><span class="badge ${escapeHtml(u.status)}">${escapeHtml(u.status)}</span></td>
+                      <td>${new Date(u.last_active_at || u.registered_at).toLocaleDateString()}</td>
+                      <td style="white-space: nowrap;">
+                        <button class="btn btn-secondary btn-sm" onclick="window.inspectUser('${escapeHtml(u.id)}')">Inspect</button>
+                        <button class="btn btn-secondary btn-sm" onclick="window.openEditUserModal('${escapeHtml(u.id)}')">Edit</button>
+                        ${u.status === 'active'
+                          ? `<button class="btn btn-secondary btn-sm" onclick="window.setUserStatus('${escapeHtml(u.id)}', 'inactive')">Suspend</button>`
+                          : `<button class="btn btn-primary btn-sm" onclick="window.setUserStatus('${escapeHtml(u.id)}', 'active')">Activate</button>`}
+                        ${u.status !== 'deletion_pending'
+                          ? `<button class="btn btn-danger btn-sm" onclick="window.requestUserDeletion('${escapeHtml(u.id)}', '${escapeHtml(u.rider_name)}')">Request Deletion</button>`
+                          : `<button class="btn btn-danger btn-sm" onclick="window.purgeUser('${escapeHtml(u.id)}', '${escapeHtml(u.rider_name)}')">Purge</button>`}
                       </td>
                     </tr>
                   `).join('')}
@@ -428,10 +533,162 @@
           </div>
         </div>
       `;
+
+      const searchInput = document.getElementById('users-search-input');
+      const statusSelect = document.getElementById('users-status-filter');
+      const addBtn = document.getElementById('btn-add-rider');
+
+      if (searchInput) {
+        searchInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            usersSearchQuery = searchInput.value;
+            renderUsers();
+          }
+        });
+      }
+      if (statusSelect) {
+        statusSelect.addEventListener('change', () => {
+          usersStatusFilter = statusSelect.value;
+          renderUsers();
+        });
+      }
+      if (addBtn) {
+        addBtn.addEventListener('click', window.openAddUserModal);
+      }
     } catch (err) {
-      viewContainer.innerHTML = `<div style="color: var(--status-failed);">Error loading users: ${err.message}</div>`;
+      viewContainer.innerHTML = `<div style="color: var(--status-failed);">Error loading users: ${escapeHtml(err.message)}</div>`;
     }
   }
+
+  window.openAddUserModal = function() {
+    const html = `
+      <form id="add-user-form">
+        <div class="form-group">
+          <label class="form-label">Rider Name *</label>
+          <input type="text" id="new-rider-name" class="form-control" required placeholder="e.g. Sriram KTM">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Email</label>
+          <input type="email" id="new-rider-email" class="form-control" placeholder="rider@gmail.com">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Phone</label>
+          <input type="text" id="new-rider-phone" class="form-control" placeholder="+91...">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Motorcycle Model</label>
+          <input type="text" id="new-rider-bike" class="form-control" placeholder="KTM 390 Duke">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Bike Nickname</label>
+          <input type="text" id="new-rider-nickname" class="form-control" placeholder="Orange Beast">
+        </div>
+      </form>
+    `;
+    const footer = `
+      <button class="btn btn-secondary" onclick="window.closeModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="window.submitAddUser()">Create Rider</button>
+    `;
+    openModal('Add New Rider', html, footer);
+  };
+
+  window.submitAddUser = async function() {
+    const riderName = document.getElementById('new-rider-name').value.trim();
+    const email = document.getElementById('new-rider-email').value.trim();
+    const phone = document.getElementById('new-rider-phone').value.trim();
+    const bikeModel = document.getElementById('new-rider-bike').value.trim();
+    const bikeNickname = document.getElementById('new-rider-nickname').value.trim();
+    if (!riderName) {
+      showToast('Rider name is required');
+      return;
+    }
+    try {
+      await api('/users/register', {
+        method: 'POST',
+        body: JSON.stringify({ riderName, email, phone, bikeModel, bikeNickname })
+      });
+      window.closeModal();
+      showToast('Rider created successfully');
+      renderUsers();
+    } catch (err) {}
+  };
+
+  window.openEditUserModal = async function(id) {
+    try {
+      const data = await api(`/users/${id}`);
+      const u = data.user;
+      const html = `
+        <form id="edit-user-form">
+          <div class="form-group">
+            <label class="form-label">Rider Name *</label>
+            <input type="text" id="edit-rider-name" class="form-control" required value="${escapeHtml(u.rider_name)}">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Email</label>
+            <input type="email" id="edit-rider-email" class="form-control" value="${escapeHtml(u.email || '')}">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Phone</label>
+            <input type="text" id="edit-rider-phone" class="form-control" value="${escapeHtml(u.phone || '')}">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Motorcycle Model</label>
+            <input type="text" id="edit-rider-bike" class="form-control" value="${escapeHtml(u.bike_model || '')}">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Bike Nickname</label>
+            <input type="text" id="edit-rider-nickname" class="form-control" value="${escapeHtml(u.bike_nickname || '')}">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Account Status</label>
+            <select id="edit-rider-status" class="form-control">
+              <option value="active" ${u.status === 'active' ? 'selected' : ''}>Active</option>
+              <option value="inactive" ${u.status === 'inactive' ? 'selected' : ''}>Inactive</option>
+              <option value="deletion_pending" ${u.status === 'deletion_pending' ? 'selected' : ''}>Deletion Pending</option>
+            </select>
+          </div>
+        </form>
+      `;
+      const footer = `
+        <button class="btn btn-secondary" onclick="window.closeModal()">Cancel</button>
+        <button class="btn btn-primary" onclick="window.submitEditUser('${escapeHtml(u.id)}')">Save Changes</button>
+      `;
+      openModal(`Edit Rider: ${u.rider_name}`, html, footer);
+    } catch (err) {}
+  };
+
+  window.submitEditUser = async function(id) {
+    const riderName = document.getElementById('edit-rider-name').value.trim();
+    const email = document.getElementById('edit-rider-email').value.trim();
+    const phone = document.getElementById('edit-rider-phone').value.trim();
+    const bikeModel = document.getElementById('edit-rider-bike').value.trim();
+    const bikeNickname = document.getElementById('edit-rider-nickname').value.trim();
+    const status = document.getElementById('edit-rider-status').value;
+    if (!riderName) {
+      showToast('Rider name is required');
+      return;
+    }
+    try {
+      await api(`/users/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ riderName, email, phone, bikeModel, bikeNickname, status })
+      });
+      window.closeModal();
+      showToast('Rider profile updated');
+      renderUsers();
+    } catch (err) {}
+  };
+
+  window.setUserStatus = async function(id, status) {
+    try {
+      await api(`/users/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status })
+      });
+      showToast(`Rider status updated to ${status}`);
+      renderUsers();
+    } catch (err) {}
+  };
 
   window.inspectUser = async function(id) {
     try {
@@ -440,17 +697,19 @@
       const html = `
         <div style="font-size: 12.5px; line-height: 1.6;">
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px;">
-            <div><strong>Rider Name:</strong> ${u.rider_name}</div>
-            <div><strong>Account ID:</strong> <code>${u.id}</code></div>
-            <div><strong>Registered Bike:</strong> ${u.bike_model || 'None'}</div>
-            <div><strong>Bike Nickname:</strong> ${u.bike_nickname || 'None'}</div>
-            <div><strong>Status:</strong> <span class="badge ${u.status}">${u.status}</span></div>
+            <div><strong>Rider Name:</strong> ${escapeHtml(u.rider_name)}</div>
+            <div><strong>Account ID:</strong> <code>${escapeHtml(u.id)}</code></div>
+            <div><strong>Email:</strong> ${escapeHtml(u.email || 'None')}</div>
+            <div><strong>Phone:</strong> ${escapeHtml(u.phone || 'None')}</div>
+            <div><strong>Registered Bike:</strong> ${escapeHtml(u.bike_model || 'None')}</div>
+            <div><strong>Bike Nickname:</strong> ${escapeHtml(u.bike_nickname || 'None')}</div>
+            <div><strong>Status:</strong> <span class="badge ${escapeHtml(u.status)}">${escapeHtml(u.status)}</span></div>
             <div><strong>Registered Date:</strong> ${new Date(u.registered_at).toLocaleString()}</div>
           </div>
           <hr style="border: none; border-top: 1px solid var(--border-color); margin: 14px 0;">
           <h4 style="font-size: 12px; font-weight: 800; text-transform: uppercase; margin-bottom: 8px;">Associated Diagnostic Reports (${data.reports.length})</h4>
           ${data.reports.length === 0 ? '<div style="color: var(--text-muted);">No diagnostic reports sent by this rider.</div>' :
-            data.reports.map(r => `<div>• <strong>${r.report_id}</strong> (${new Date(r.submitted_at).toLocaleDateString()}) - ${r.modules_passed} Pass / ${r.modules_failed} Fail</div>`).join('')}
+            data.reports.map(r => `<div>• <strong>${escapeHtml(r.report_id)}</strong> (${new Date(r.submitted_at).toLocaleDateString()}) - ${r.modules_passed} Pass / ${r.modules_failed} Fail</div>`).join('')}
         </div>
       `;
       openModal(`Rider Profile: ${u.rider_name}`, html);

@@ -7,26 +7,130 @@ const { requireAuth, requirePermission } = require('../middleware/auth');
 const { logAudit } = require('../middleware/audit');
 const { rateLimiter } = require('../middleware/rateLimit');
 
-// POST /api/v1/users/register (From mobile app with rider consent)
-router.post('/register', rateLimiter({ windowMs: 60000, maxRequests: 20, keyPrefix: 'user_register' }), (req, res) => {
-  const { riderName, email, phone, bikeModel, bikeNickname, appVersion = 'v1.0.0' } = req.body;
+// POST /api/v1/users/register (From mobile app with rider consent, or manual admin add)
+router.post('/register', rateLimiter({ windowMs: 60000, maxRequests: 30, keyPrefix: 'user_register' }), (req, res) => {
+  const { id: providedId, riderName, email, phone, bikeModel, bikeNickname, appVersion = 'v1.0.0' } = req.body;
 
   if (!riderName || riderName.trim().length === 0) {
     return res.status(400).json({ error: 'Rider name is required' });
   }
 
   const now = new Date().toISOString();
-  const id = `rider-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+  const normalizedEmail = email && email.trim() ? email.trim().toLowerCase() : null;
+
+  // Upsert if rider already exists by ID or email so app launches update rather than duplicate
+  let existing = null;
+  if (providedId && providedId.trim()) {
+    existing = db.prepare('SELECT * FROM registered_riders WHERE id = ?').get(providedId.trim());
+  }
+  if (!existing && normalizedEmail) {
+    existing = db.prepare('SELECT * FROM registered_riders WHERE LOWER(email) = ?').get(normalizedEmail);
+  }
+
+  if (existing) {
+    db.prepare(`
+      UPDATE registered_riders
+      SET rider_name = ?,
+          email = COALESCE(?, email),
+          phone = COALESCE(?, phone),
+          bike_model = COALESCE(?, bike_model),
+          bike_nickname = COALESCE(?, bike_nickname),
+          app_version = ?,
+          last_active_at = ?
+      WHERE id = ?
+    `).run(
+      riderName.trim(),
+      normalizedEmail,
+      phone ? phone.trim() : null,
+      bikeModel ? bikeModel.trim() : null,
+      bikeNickname ? bikeNickname.trim() : null,
+      appVersion,
+      now,
+      existing.id
+    );
+
+    return res.status(200).json({
+      message: 'Rider profile synchronized successfully',
+      riderId: existing.id
+    });
+  }
+
+  const id = (providedId && providedId.trim())
+    ? providedId.trim()
+    : `rider-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
 
   db.prepare(`
     INSERT INTO registered_riders (id, rider_name, email, phone, bike_model, bike_nickname, app_version, status, registered_at, last_active_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
-  `).run(id, riderName.trim(), email || null, phone || null, bikeModel || null, bikeNickname || null, appVersion, now, now);
+  `).run(
+    id,
+    riderName.trim(),
+    normalizedEmail,
+    phone ? phone.trim() : null,
+    bikeModel ? bikeModel.trim() : null,
+    bikeNickname ? bikeNickname.trim() : null,
+    appVersion,
+    now,
+    now
+  );
 
   res.status(201).json({
     message: 'Rider profile registered successfully',
     riderId: id
   });
+});
+
+// PATCH /api/v1/users/:id (Edit Rider Profile / Toggle Active or Inactive Status)
+router.patch('/:id', requireAuth, requirePermission('manage_users'), (req, res) => {
+  const user = db.prepare('SELECT * FROM registered_riders WHERE id = ?').get(req.params.id);
+  if (!user) {
+    return res.status(404).json({ error: 'Rider account not found' });
+  }
+
+  const { riderName, email, phone, bikeModel, bikeNickname, status } = req.body || {};
+  const validStatuses = ['active', 'inactive', 'deletion_pending'];
+  if (status !== undefined && !validStatuses.includes(status)) {
+    return res.status(400).json({ error: `Invalid status. Must be one of: ${validStatuses.join(', ')}` });
+  }
+
+  const nextName = riderName !== undefined ? riderName.trim() : user.rider_name;
+  if (!nextName) {
+    return res.status(400).json({ error: 'Rider name cannot be empty' });
+  }
+
+  const now = new Date().toISOString();
+  db.prepare(`
+    UPDATE registered_riders
+    SET rider_name = ?,
+        email = ?,
+        phone = ?,
+        bike_model = ?,
+        bike_nickname = ?,
+        status = ?,
+        last_active_at = ?
+    WHERE id = ?
+  `).run(
+    nextName,
+    email !== undefined ? (email.trim() || null) : user.email,
+    phone !== undefined ? (phone.trim() || null) : user.phone,
+    bikeModel !== undefined ? (bikeModel.trim() || null) : user.bike_model,
+    bikeNickname !== undefined ? (bikeNickname.trim() || null) : user.bike_nickname,
+    status !== undefined ? status : user.status,
+    now,
+    user.id
+  );
+
+  logAudit({
+    adminId: req.user.id,
+    adminUsername: req.user.username,
+    action: 'USER_UPDATED',
+    entityType: 'registered_riders',
+    entityId: user.id,
+    details: `Updated rider ${nextName} (${user.id}), status=${status !== undefined ? status : user.status}`
+  });
+
+  const updated = db.prepare('SELECT * FROM registered_riders WHERE id = ?').get(user.id);
+  res.json({ message: 'Rider profile updated successfully', user: updated });
 });
 
 // GET /api/v1/users (Admin Listing with Search, Filters & Pagination)
