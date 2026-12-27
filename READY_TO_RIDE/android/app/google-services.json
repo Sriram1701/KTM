@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "25725645349-62lk6d72b623o4nhii65446i2b0l24p8.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.readytonavigate.app",
+            "certificate_hash": "15ccc77b759af7ccbfda9f317e1f2895b39658a1"
+          }
+        },
+        {
           "client_id": "25725645349-mm5n6vio4he6suov7sc81cg883cmgupg.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {

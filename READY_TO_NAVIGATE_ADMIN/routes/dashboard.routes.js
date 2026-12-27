@@ -1,7 +1,7 @@
 // Admin Dashboard Overview Metrics Aggregator
 const express = require('express');
 const router = express.Router();
-const { db } = require('../config/database');
+const { db, IS_SERVERLESS } = require('../config/database');
 const { requireAuth } = require('../middleware/auth');
 
 // GET /api/v1/dashboard/metrics
@@ -102,8 +102,11 @@ router.get('/metrics', requireAuth, (req, res) => {
       versionDistribution,
       backendStatus: {
         apiHealth: 'HEALTHY',
-        databaseEngine: 'node:sqlite (WAL Mode)',
-        databaseStatus: 'CONNECTED',
+        databaseEngine: IS_SERVERLESS
+          ? `node:sqlite (${process.version}, serverless /tmp)`
+          : `node:sqlite (${process.version}, local SQLite)`,
+        databaseStatus: IS_SERVERLESS ? 'EPHEMERAL_SERVERLESS' : 'CONNECTED',
+        isEphemeralServerless: IS_SERVERLESS,
         lastSync: new Date().toISOString()
       }
     },

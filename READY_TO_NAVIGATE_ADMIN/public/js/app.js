@@ -68,16 +68,68 @@
     }
   }
 
-  function showToast(msg) {
+  function showToast(msg, type = 'info') {
     const container = document.getElementById('toast-container');
     const toast = document.createElement('div');
     toast.className = 'toast';
+    if (type === 'error') {
+      toast.style.borderColor = 'var(--status-failed)';
+      toast.style.color = '#FFB4B4';
+    }
     toast.textContent = msg;
     container.appendChild(toast);
     setTimeout(() => {
       toast.remove();
     }, 4000);
   }
+
+  async function downloadAuthenticatedFile(endpoint, fallbackFilename) {
+    try {
+      const headers = {};
+      if (authToken) {
+        headers['Authorization'] = `Bearer ${authToken}`;
+      }
+      const res = await fetch(`/api/v1${endpoint}`, { headers });
+      if (res.status === 401) {
+        showToast('Session expired. Please sign in again.', 'error');
+        logout();
+        return;
+      }
+      if (!res.ok) {
+        let errMsg = `Export failed (${res.status})`;
+        try {
+          const errData = await res.json();
+          errMsg = errData.error || errMsg;
+        } catch (_) {}
+        showToast(errMsg, 'error');
+        return;
+      }
+      const blob = await res.blob();
+      const disposition = res.headers.get('Content-Disposition') || '';
+      const match = disposition.match(/filename="([^"]+)"/);
+      const filename = match ? match[1] : fallbackFilename;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast(`Downloaded ${filename}`);
+    } catch (err) {
+      showToast(`Download error: ${err.message}`, 'error');
+    }
+  }
+
+  window.downloadExport = function(type, format) {
+    const datePart = new Date().toISOString().split('T')[0];
+    return downloadAuthenticatedFile(`/system/export/${type}?format=${format}`, `ready-to-navigate-${type}-${datePart}.${format}`);
+  };
+
+  window.downloadDiagnosticExport = function(reportId) {
+    return downloadAuthenticatedFile(`/diagnostics/${encodeURIComponent(reportId)}/export`, `${reportId}.json`);
+  };
 
   // ================= MODAL HELPERS =================
   function openModal(title, bodyHtml, footerHtml = '', isLarge = false) {
@@ -394,11 +446,17 @@
           </div>
 
           <div class="metric-card">
-            <div class="metric-header">Google Play Store</div>
-            <div class="metric-value" style="font-size: 15px; color: var(--text-muted); line-height: 28px;">Pending Store Release</div>
-            <div class="metric-subtitle">Direct APK distribution active</div>
+            <div class="metric-header">Database Storage</div>
+            <div class="metric-value" style="font-size: 15px; color: ${m.backendStatus.isEphemeralServerless ? 'var(--status-warning)' : 'var(--status-healthy)'}; line-height: 28px;">${m.backendStatus.isEphemeralServerless ? 'Temporary (/tmp)' : 'Connected'}</div>
+            <div class="metric-subtitle">${escapeHtml(m.backendStatus.databaseEngine)}</div>
           </div>
         </div>
+
+        ${m.backendStatus.isEphemeralServerless ? `
+          <div style="background: rgba(255, 179, 0, 0.08); border: 1px solid rgba(255, 179, 0, 0.3); border-radius: var(--radius-lg); padding: 12px 16px; margin-bottom: 18px; font-size: 12px; color: #FFCC66;">
+            ⚠️ <strong>Ephemeral Serverless Storage:</strong> Vercel is currently using temporary <code>/tmp</code> SQLite storage that resets on cold restarts. Connect a cloud database (Turso or Postgres) in Vercel Storage to persist riders and reports permanently.
+          </div>
+        ` : ''}
 
         <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 20px;">
           <!-- Recent Diagnostic Reports -->
@@ -804,20 +862,26 @@
   }
 
   // 4. BUGS & CRASH ANALYTICS MODULE
+  let bugsSeverityFilter = 'all';
+
   async function renderBugs() {
     try {
-      const data = await api('/errors?limit=50');
+      const params = new URLSearchParams({ limit: '50' });
+      if (bugsSeverityFilter && bugsSeverityFilter !== 'all') {
+        params.set('severity', bugsSeverityFilter);
+      }
+      const data = await api(`/errors?${params.toString()}`);
       viewContainer.innerHTML = `
         <div class="panel">
           <div class="panel-header">
             <div class="panel-title">Reported Application Exceptions & Crashes (${data.pagination.total})</div>
             <div class="panel-actions">
               <select class="form-control" style="width: auto; padding: 4px 8px;" id="filter-bug-severity" onchange="window.filterBugs()">
-                <option value="all">All Severities</option>
-                <option value="critical">Critical</option>
-                <option value="high">High</option>
-                <option value="medium">Medium</option>
-                <option value="low">Low</option>
+                <option value="all" ${bugsSeverityFilter === 'all' ? 'selected' : ''}>All Severities</option>
+                <option value="critical" ${bugsSeverityFilter === 'critical' ? 'selected' : ''}>Critical</option>
+                <option value="high" ${bugsSeverityFilter === 'high' ? 'selected' : ''}>High</option>
+                <option value="medium" ${bugsSeverityFilter === 'medium' ? 'selected' : ''}>Medium</option>
+                <option value="low" ${bugsSeverityFilter === 'low' ? 'selected' : ''}>Low</option>
               </select>
             </div>
           </div>
@@ -837,19 +901,19 @@
                 </tr>
               </thead>
               <tbody>
-                ${data.bugs.length === 0 ? '<tr><td colspan="9" style="text-align: center; color: var(--text-muted);">No crash or exception reports recorded! All sessions running cleanly.</td></tr>' :
+                ${data.bugs.length === 0 ? '<tr><td colspan="9" style="text-align: center; color: var(--text-muted);">No crash or exception reports matching filter.</td></tr>' :
                   data.bugs.map(b => `
                     <tr>
-                      <td><code>${b.error_id}</code></td>
-                      <td><span class="badge ${b.severity}">${b.severity}</span></td>
-                      <td>${b.category}</td>
-                      <td style="max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${b.error_message}</td>
-                      <td><strong>${b.affected_module}</strong></td>
+                      <td><code>${escapeHtml(b.error_id)}</code></td>
+                      <td><span class="badge ${escapeHtml(b.severity)}">${escapeHtml(b.severity)}</span></td>
+                      <td>${escapeHtml(b.category)}</td>
+                      <td style="max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(b.error_message)}</td>
+                      <td><strong>${escapeHtml(b.affected_module)}</strong></td>
                       <td><span class="badge info">${b.occurrences}x</span></td>
-                      <td><span class="badge ${b.status}">${b.status}</span></td>
+                      <td><span class="badge ${escapeHtml(b.status)}">${escapeHtml(b.status)}</span></td>
                       <td>${new Date(b.last_seen_at).toLocaleString()}</td>
                       <td>
-                        <button class="btn btn-secondary btn-sm" onclick="window.inspectBug('${b.error_id}')">Inspect</button>
+                        <button class="btn btn-secondary btn-sm" onclick="window.inspectBug('${escapeHtml(b.error_id)}')">Inspect</button>
                       </td>
                     </tr>
                   `).join('')}
@@ -859,9 +923,15 @@
         </div>
       `;
     } catch (err) {
-      viewContainer.innerHTML = `<div style="color: var(--status-failed);">Error: ${err.message}</div>`;
+      viewContainer.innerHTML = `<div style="color: var(--status-failed);">Error: ${escapeHtml(err.message)}</div>`;
     }
   }
+
+  window.filterBugs = function() {
+    const el = document.getElementById('filter-bug-severity');
+    bugsSeverityFilter = el ? el.value : 'all';
+    renderBugs();
+  };
 
   window.inspectBug = async function(id) {
     try {
@@ -1137,8 +1207,8 @@
 
       const footer = `
         <button class="btn btn-secondary" onclick="window.closeModal()">Close</button>
-        <a href="/api/v1/diagnostics/${r.report_id}/export" class="btn btn-secondary" target="_blank" download="${r.report_id}.json" style="text-decoration: none;">📥 Export Report JSON</a>
-        <button class="btn btn-primary" onclick="window.saveDiagnosticUpdate('${r.report_id}')">Save Status & Notes</button>
+        <button type="button" class="btn btn-secondary" onclick="window.downloadDiagnosticExport('${escapeHtml(r.report_id)}')">📥 Export Report JSON</button>
+        <button class="btn btn-primary" onclick="window.saveDiagnosticUpdate('${escapeHtml(r.report_id)}')">Save Status & Notes</button>
       `;
 
       openModal(`Diagnostic Report Inspector: ${r.report_id}`, html, footer, true);
@@ -1293,6 +1363,24 @@
               `).join('')}
           </div>
           <div>
+            <label class="form-label">Update Ticket Status & Priority</label>
+            <div style="display: flex; gap: 10px; margin-bottom: 12px;">
+              <select class="form-control" id="modal-ticket-status" style="flex: 1;">
+                <option value="received" ${t.status === 'received' ? 'selected' : ''}>Received</option>
+                <option value="underReview" ${t.status === 'underReview' ? 'selected' : ''}>Under Review</option>
+                <option value="troubleshootingSuggested" ${t.status === 'troubleshootingSuggested' ? 'selected' : ''}>Troubleshooting Suggested</option>
+                <option value="waitingForRider" ${t.status === 'waitingForRider' ? 'selected' : ''}>Waiting For Rider</option>
+                <option value="resolved" ${t.status === 'resolved' ? 'selected' : ''}>Resolved</option>
+                <option value="closed" ${t.status === 'closed' ? 'selected' : ''}>Closed</option>
+              </select>
+              <select class="form-control" id="modal-ticket-priority" style="width: 140px;">
+                <option value="low" ${t.priority === 'low' ? 'selected' : ''}>Low</option>
+                <option value="medium" ${t.priority === 'medium' ? 'selected' : ''}>Medium</option>
+                <option value="high" ${t.priority === 'high' ? 'selected' : ''}>High</option>
+                <option value="critical" ${t.priority === 'critical' ? 'selected' : ''}>Critical</option>
+              </select>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="window.saveSupportTicketStatus('${escapeHtml(t.ticket_id)}')">Save Status</button>
+            </div>
             <label class="form-label">Add Reply or Internal Note</label>
             <textarea class="form-control" id="modal-ticket-reply" rows="3" placeholder="Type customer response or internal technical note..."></textarea>
             <label style="display: flex; align-items: center; gap: 8px; font-size: 11.5px; margin-top: 8px; cursor: pointer;">
@@ -1303,9 +1391,23 @@
       `;
       const footer = `
         <button class="btn btn-secondary" onclick="window.closeModal()">Close</button>
-        <button class="btn btn-primary" onclick="window.sendTicketReply('${t.ticket_id}')">Send Response</button>
+        <button class="btn btn-primary" onclick="window.sendTicketReply('${escapeHtml(t.ticket_id)}')">Send Response</button>
       `;
       openModal(`Ticket: ${t.ticket_id} - ${t.subject}`, html, footer);
+    } catch (err) {}
+  };
+
+  window.saveSupportTicketStatus = async function(id) {
+    const status = document.getElementById('modal-ticket-status').value;
+    const priority = document.getElementById('modal-ticket-priority').value;
+    try {
+      await api(`/support/tickets/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status, priority })
+      });
+      showToast(`Ticket updated to ${status}`);
+      renderSupport();
+      window.openSupportTicket(id);
     } catch (err) {}
   };
 
@@ -1723,38 +1825,39 @@
       const data = await api('/auth/admins');
       viewContainer.innerHTML = `
         <div class="panel">
-          <div class="panel-header">
-            <div class="panel-title">Administrator Accounts & Access Control</div>
-            <button class="btn btn-primary btn-sm" onclick="window.openNewAdminModal()">+ Create Admin</button>
+          <div class="panel-header" style="flex-wrap: wrap; gap: 10px;">
+            <div>
+              <div class="panel-title">Administrator Accounts & Access Control</div>
+              <div style="font-size: 11px; color: var(--text-muted);">Strict Single-Gmail Policy: Only <code>lovelysriram1712@gmail.com</code> is permitted to sign in via Google.</div>
+            </div>
+            <span class="badge healthy">Strict Gmail Lock Active</span>
           </div>
           <div class="table-responsive">
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Username</th>
+                  <th>Account</th>
                   <th>Full Name</th>
                   <th>Email</th>
                   <th>Assigned Role</th>
                   <th>Status</th>
                   <th>Last Login</th>
-                  <th>Action</th>
+                  <th>Policy</th>
                 </tr>
               </thead>
               <tbody>
                 ${data.admins.map(a => `
                   <tr>
-                    <td><code>${a.username}</code></td>
-                    <td><strong>${a.full_name}</strong></td>
-                    <td>${a.email}</td>
-                    <td><span class="badge info">${a.role}</span></td>
-                    <td><span class="badge ${a.is_active ? 'active' : 'inactive'}">${a.is_active ? 'Active' : 'Deactivated'}</span></td>
+                    <td><code>${escapeHtml(a.username)}</code></td>
+                    <td><strong>${escapeHtml(a.full_name)}</strong></td>
+                    <td>${escapeHtml(a.email)}</td>
+                    <td><span class="badge info">${escapeHtml(a.role)}</span></td>
+                    <td><span class="badge ${a.is_active ? 'active' : 'inactive'}">${a.is_active ? 'Active' : 'Blocked by Policy'}</span></td>
                     <td>${a.last_login_at ? new Date(a.last_login_at).toLocaleString() : 'Never'}</td>
                     <td>
-                      ${a.id !== currentUser.id ? `
-                        <button class="btn ${a.is_active ? 'btn-danger' : 'btn-secondary'} btn-sm" onclick="window.toggleAdminStatus('${a.id}', ${a.is_active ? 0 : 1})">
-                          ${a.is_active ? 'Deactivate' : 'Activate'}
-                        </button>
-                      ` : '<span style="font-size: 11px; color: var(--text-muted);">(Current User)</span>'}
+                      ${a.id === currentUser.id
+                        ? '<span style="font-size: 11px; color: var(--status-healthy); font-weight: 700;">Authorized Primary Admin</span>'
+                        : '<span style="font-size: 11px; color: var(--text-muted);">Legacy / Locked</span>'}
                     </td>
                   </tr>
                 `).join('')}
@@ -1764,78 +1867,9 @@
         </div>
       `;
     } catch (err) {
-      viewContainer.innerHTML = `<div style="color: var(--status-failed);">Access restricted. Only Super Admins can manage administrative users.</div>`;
+      viewContainer.innerHTML = `<div style="color: var(--status-failed);">Access restricted. Only the authorized Super Admin can view administrative accounts.</div>`;
     }
   }
-
-  window.openNewAdminModal = function() {
-    const html = `
-      <div>
-        <div class="form-group">
-          <label class="form-label">Full Name</label>
-          <input type="text" class="form-control" id="adm-fullname" placeholder="Ramesh Kumar" required>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Username</label>
-          <input type="text" class="form-control" id="adm-username" placeholder="ramesh_support" required>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Email</label>
-          <input type="email" class="form-control" id="adm-email" placeholder="ramesh@readytonavigate.com" required>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Temporary Password</label>
-          <input type="password" class="form-control" id="adm-password" placeholder="••••••••••••" required>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Role</label>
-          <select class="form-control" id="adm-role">
-            <option value="support_specialist">Support Specialist</option>
-            <option value="diagnostics_analyst">Diagnostics Analyst</option>
-            <option value="admin">Administrator</option>
-            <option value="auditor">Auditor (Read-Only)</option>
-            <option value="super_admin">Super Admin</option>
-          </select>
-        </div>
-      </div>
-    `;
-    const footer = `
-      <button class="btn btn-secondary" onclick="window.closeModal()">Cancel</button>
-      <button class="btn btn-primary" onclick="window.submitNewAdmin()">Create Account</button>
-    `;
-    openModal('Provision New Admin User', html, footer);
-  };
-
-  window.submitNewAdmin = async function() {
-    const full_name = document.getElementById('adm-fullname').value.trim();
-    const username = document.getElementById('adm-username').value.trim();
-    const email = document.getElementById('adm-email').value.trim();
-    const password = document.getElementById('adm-password').value;
-    const role = document.getElementById('adm-role').value;
-
-    if (!full_name || !username || !email || !password) return showToast('All fields required');
-
-    try {
-      await api('/auth/admins', {
-        method: 'POST',
-        body: JSON.stringify({ full_name, username, email, password, role })
-      });
-      showToast(`Admin account ${username} created`);
-      window.closeModal();
-      renderAdmins();
-    } catch (err) {}
-  };
-
-  window.toggleAdminStatus = async function(id, is_active) {
-    try {
-      await api(`/auth/admins/${id}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({ is_active })
-      });
-      showToast(`Account status updated`);
-      renderAdmins();
-    } catch (err) {}
-  };
 
   // 14. AUDIT LOGS MODULE
   async function renderAudit() {
@@ -1890,8 +1924,8 @@
             <h4 style="margin-bottom: 6px;">👥 Registered Riders Dataset</h4>
             <p style="font-size: 11.5px; color: var(--text-muted); margin-bottom: 14px;">Exports all voluntary rider accounts, bike models, and registration dates.</p>
             <div style="display: flex; gap: 8px;">
-              <a href="/api/v1/system/export/users?format=csv" class="btn btn-primary btn-sm">Download CSV</a>
-              <a href="/api/v1/system/export/users?format=json" class="btn btn-secondary btn-sm">Download JSON</a>
+              <button type="button" onclick="window.downloadExport('users', 'csv')" class="btn btn-primary btn-sm">Download CSV</button>
+              <button type="button" onclick="window.downloadExport('users', 'json')" class="btn btn-secondary btn-sm">Download JSON</button>
             </div>
           </div>
 
@@ -1899,8 +1933,8 @@
             <h4 style="margin-bottom: 6px;">🔬 Diagnostic Reports Dataset</h4>
             <p style="font-size: 11.5px; color: var(--text-muted); margin-bottom: 14px;">Exports sanitized hardware & protocol audit results submitted by riders.</p>
             <div style="display: flex; gap: 8px;">
-              <a href="/api/v1/system/export/diagnostics?format=csv" class="btn btn-primary btn-sm">Download CSV</a>
-              <a href="/api/v1/system/export/diagnostics?format=json" class="btn btn-secondary btn-sm">Download JSON</a>
+              <button type="button" onclick="window.downloadExport('diagnostics', 'csv')" class="btn btn-primary btn-sm">Download CSV</button>
+              <button type="button" onclick="window.downloadExport('diagnostics', 'json')" class="btn btn-secondary btn-sm">Download JSON</button>
             </div>
           </div>
 
@@ -1908,8 +1942,8 @@
             <h4 style="margin-bottom: 6px;">🐞 Bugs & Exceptions Dataset</h4>
             <p style="font-size: 11.5px; color: var(--text-muted); margin-bottom: 14px;">Exports sanitized stack traces, crash severities, and resolution notes.</p>
             <div style="display: flex; gap: 8px;">
-              <a href="/api/v1/system/export/bugs?format=csv" class="btn btn-primary btn-sm">Download CSV</a>
-              <a href="/api/v1/system/export/bugs?format=json" class="btn btn-secondary btn-sm">Download JSON</a>
+              <button type="button" onclick="window.downloadExport('bugs', 'csv')" class="btn btn-primary btn-sm">Download CSV</button>
+              <button type="button" onclick="window.downloadExport('bugs', 'json')" class="btn btn-secondary btn-sm">Download JSON</button>
             </div>
           </div>
 
@@ -1917,8 +1951,8 @@
             <h4 style="margin-bottom: 6px;">🎫 Support Tickets Dataset</h4>
             <p style="font-size: 11.5px; color: var(--text-muted); margin-bottom: 14px;">Exports customer support tickets, status history, and resolution metrics.</p>
             <div style="display: flex; gap: 8px;">
-              <a href="/api/v1/system/export/tickets?format=csv" class="btn btn-primary btn-sm">Download CSV</a>
-              <a href="/api/v1/system/export/tickets?format=json" class="btn btn-secondary btn-sm">Download JSON</a>
+              <button type="button" onclick="window.downloadExport('tickets', 'csv')" class="btn btn-primary btn-sm">Download CSV</button>
+              <button type="button" onclick="window.downloadExport('tickets', 'json')" class="btn btn-secondary btn-sm">Download JSON</button>
             </div>
           </div>
 
@@ -1926,8 +1960,8 @@
             <h4 style="margin-bottom: 6px;">🏍️ Compatibility Rates Dataset</h4>
             <p style="font-size: 11.5px; color: var(--text-muted); margin-bottom: 14px;">Exports BLE connection success/failure rates by motorcycle model.</p>
             <div style="display: flex; gap: 8px;">
-              <a href="/api/v1/system/export/compatibility?format=csv" class="btn btn-primary btn-sm">Download CSV</a>
-              <a href="/api/v1/system/export/compatibility?format=json" class="btn btn-secondary btn-sm">Download JSON</a>
+              <button type="button" onclick="window.downloadExport('compatibility', 'csv')" class="btn btn-primary btn-sm">Download CSV</button>
+              <button type="button" onclick="window.downloadExport('compatibility', 'json')" class="btn btn-secondary btn-sm">Download JSON</button>
             </div>
           </div>
 
@@ -1935,8 +1969,8 @@
             <h4 style="margin-bottom: 6px;">📜 Audit Logs Dataset</h4>
             <p style="font-size: 11.5px; color: var(--text-muted); margin-bottom: 14px;">Exports administrative activity, login attempts, and status change logs.</p>
             <div style="display: flex; gap: 8px;">
-              <a href="/api/v1/system/export/audit-logs?format=csv" class="btn btn-primary btn-sm">Download CSV</a>
-              <a href="/api/v1/system/export/audit-logs?format=json" class="btn btn-secondary btn-sm">Download JSON</a>
+              <button type="button" onclick="window.downloadExport('audit-logs', 'csv')" class="btn btn-primary btn-sm">Download CSV</button>
+              <button type="button" onclick="window.downloadExport('audit-logs', 'json')" class="btn btn-secondary btn-sm">Download JSON</button>
             </div>
           </div>
         </div>

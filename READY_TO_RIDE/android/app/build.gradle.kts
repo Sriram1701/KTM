@@ -11,7 +11,12 @@ plugins {
 android {
     namespace = "com.readytonavigate.app"
     compileSdk = 37
-    ndkVersion = flutter.ndkVersion
+    val localNdkProps = Properties()
+    val localNdkPropsFile = rootProject.file("local.properties")
+    if (localNdkPropsFile.exists()) {
+        localNdkProps.load(localNdkPropsFile.inputStream())
+    }
+    ndkVersion = localNdkProps.getProperty("NDK_VERSION") ?: flutter.ndkVersion
 
     val isReleaseTask = gradle.startParameter.taskNames.any { taskName ->
         (taskName.contains("Release", ignoreCase = true) &&

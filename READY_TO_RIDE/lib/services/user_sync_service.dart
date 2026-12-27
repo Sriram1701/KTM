@@ -13,7 +13,7 @@ class UserSyncService {
 
   static const String _configuredBaseUrl = String.fromEnvironment(
     'ADMIN_SERVER_URL',
-    defaultValue: '',
+    defaultValue: 'https://ktm-sandy.vercel.app',
   );
 
   http.Client? _testClient;
@@ -24,17 +24,21 @@ class UserSyncService {
   }
 
   List<String> _getCandidateUrls() {
+    if (!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST')) {
+      return const [];
+    }
+    final candidates = <String>[];
     if (_configuredBaseUrl.trim().isNotEmpty) {
       final base = _configuredBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
-      return ['$base/api/v1/users/register'];
+      candidates.add('$base/api/v1/users/register');
     }
-    if (!kDebugMode) return const [];
-    final candidates = <String>[];
-    if (!kIsWeb && Platform.isAndroid) {
-      candidates.add('http://10.0.2.2:5000/api/v1/users/register');
+    if (kDebugMode) {
+      if (!kIsWeb && Platform.isAndroid) {
+        candidates.add('http://10.0.2.2:5000/api/v1/users/register');
+      }
+      candidates.add('http://localhost:5000/api/v1/users/register');
+      candidates.add('http://127.0.0.1:5000/api/v1/users/register');
     }
-    candidates.add('http://localhost:5000/api/v1/users/register');
-    candidates.add('http://127.0.0.1:5000/api/v1/users/register');
     return candidates;
   }
 

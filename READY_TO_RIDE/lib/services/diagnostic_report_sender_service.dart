@@ -91,10 +91,19 @@ class DiagnosticReportSenderService extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// Resolves candidate URLs to connect to Admin Dashboard server (debug only)
+  static const String _configuredBaseUrl = String.fromEnvironment(
+    'ADMIN_SERVER_URL',
+    defaultValue: 'https://ktm-sandy.vercel.app',
+  );
+
+  /// Resolves candidate URLs to connect to Admin Dashboard server
   List<String> _getCandidateUrls() {
-    if (!kDebugMode) return const [];
     final candidates = <String>[];
+    if (_configuredBaseUrl.trim().isNotEmpty) {
+      final base = _configuredBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+      candidates.add('$base/api/v1/diagnostics/submit');
+    }
+    if (!kDebugMode) return candidates;
     // Default emulator candidate on Android
     if (!kIsWeb && Platform.isAndroid) {
       candidates.add('http://10.0.2.2:5000/api/v1/diagnostics/submit');

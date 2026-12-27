@@ -349,5 +349,7 @@ function seedInitialCompatibility() {
 module.exports = {
   db,
   initDatabase,
-  hashPassword
+  hashPassword,
+  IS_SERVERLESS,
+  DB_PATH
 };

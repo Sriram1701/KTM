@@ -42,7 +42,7 @@ setInterval(() => {
       requestLogs.set(key, valid);
     }
   }
-}, 300000);
+}, 300000).unref();
 
 module.exports = {
   rateLimiter
