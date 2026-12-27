@@ -2,6 +2,7 @@
 const express = require('express');
 const router = express.Router();
 const { db, IS_SERVERLESS } = require('../config/database');
+const { getFirestoreStatus } = require('../config/firestore');
 const { requireAuth } = require('../middleware/auth');
 
 // GET /api/v1/dashboard/metrics
@@ -66,6 +67,10 @@ router.get('/metrics', requireAuth, (req, res) => {
     LIMIT 5
   `).all();
 
+  const fsStatus = getFirestoreStatus();
+  const isPersistentCloud = fsStatus.connected;
+  const isEphemeral = IS_SERVERLESS && !isPersistentCloud;
+
   res.json({
     metrics: {
       registeredUsers: {
@@ -102,11 +107,16 @@ router.get('/metrics', requireAuth, (req, res) => {
       versionDistribution,
       backendStatus: {
         apiHealth: 'HEALTHY',
-        databaseEngine: IS_SERVERLESS
-          ? `node:sqlite (${process.version}, serverless /tmp)`
-          : `node:sqlite (${process.version}, local SQLite)`,
-        databaseStatus: IS_SERVERLESS ? 'EPHEMERAL_SERVERLESS' : 'CONNECTED',
-        isEphemeralServerless: IS_SERVERLESS,
+        databaseEngine: isPersistentCloud
+          ? `Firebase Cloud Firestore + SQLite (${process.version})`
+          : (IS_SERVERLESS
+              ? `node:sqlite (${process.version}, serverless /tmp)`
+              : `node:sqlite (${process.version}, local SQLite)`),
+        databaseStatus: isPersistentCloud
+          ? 'CONNECTED'
+          : (IS_SERVERLESS ? 'EPHEMERAL_SERVERLESS' : 'CONNECTED'),
+        isEphemeralServerless: isEphemeral,
+        firestoreConnected: isPersistentCloud,
         lastSync: new Date().toISOString()
       }
     },

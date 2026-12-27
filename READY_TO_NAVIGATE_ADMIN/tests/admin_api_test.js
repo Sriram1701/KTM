@@ -4,6 +4,7 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 const app = require('../server');
 const authRoutes = require('../routes/auth.routes');
+const firestoreBridge = require('../config/firestore');
 const { STRICT_ADMIN_EMAIL, GOOGLE_CLIENT_ID } = require('../config/constants');
 const { createToken } = require('../middleware/auth');
 
@@ -269,6 +270,77 @@ async function runTests() {
       headers: { Authorization: `Bearer ${superAdminToken}` }
     });
     assert(exportCsv.status === 200, 'Export users as CSV returned HTTP 200');
+
+    // 7. Firebase Cloud Firestore Persistence Bridge
+    console.log('\n[7. Firebase Cloud Firestore Hydration & Write-Through Sync]');
+    const mockFirestoreStore = new Map();
+    const getColMap = (name) => {
+      if (!mockFirestoreStore.has(name)) mockFirestoreStore.set(name, new Map());
+      return mockFirestoreStore.get(name);
+    };
+    const mockFirestore = {
+      collection(name) {
+        const colMap = getColMap(name);
+        return {
+          async get() {
+            const docs = [];
+            for (const [id, data] of colMap.entries()) {
+              docs.push({ id, data: () => ({ ...data }) });
+            }
+            return { docs };
+          },
+          doc(id) {
+            return {
+              async set(data) { colMap.set(id, { ...data }); },
+              async delete() { colMap.delete(id); }
+            };
+          }
+        };
+      }
+    };
+    // Seed a cloud rider in mock Firestore before hydration
+    getColMap('admin_registered_riders').set('cloud-rider-1', {
+      id: 'cloud-rider-1',
+      rider_name: 'Cloud Synced Rider',
+      email: 'cloudrider@gmail.com',
+      phone: null,
+      bike_model: 'KTM 390 Duke',
+      bike_nickname: 'Cloud Duke',
+      app_version: 'v1.0.0',
+      status: 'active',
+      registered_at: new Date().toISOString(),
+      last_active_at: new Date().toISOString(),
+      deletion_requested_at: null
+    });
+
+    firestoreBridge.setFirestoreForTesting(mockFirestore);
+
+    const fsHealth = await makeRequest('/api/v1/system/health');
+    assert(fsHealth.status === 200 && fsHealth.body.database.firestoreConnected === true, 'Health reports Firestore connected');
+
+    const fsUsers = await makeRequest('/api/v1/users?search=Cloud%20Synced%20Rider', {
+      headers: { Authorization: `Bearer ${superAdminToken}` }
+    });
+    assert(fsUsers.status === 200 && fsUsers.body.users.some(u => u.id === 'cloud-rider-1'), 'Cold-start hydration loaded Firestore rider into SQLite');
+
+    // Write-through sync + purge sync
+    const fsReg = await makeRequest('/api/v1/users/register', {
+      method: 'POST',
+      body: { id: 'cloud-rider-2', riderName: 'Synced Rider 2', email: 'synced2@gmail.com' }
+    });
+    assert(fsReg.status === 201 && getColMap('admin_registered_riders').has('cloud-rider-2'), 'New rider mirrored to Firestore');
+
+    await makeRequest('/api/v1/users/cloud-rider-1/purge', {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${superAdminToken}` }
+    });
+    await makeRequest('/api/v1/users/cloud-rider-2/purge', {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${superAdminToken}` }
+    });
+    assert(!getColMap('admin_registered_riders').has('cloud-rider-2'), 'Purged rider deleted from Firestore');
+
+    firestoreBridge.setFirestoreForTesting(null);
 
     console.log('\n======================================================');
     console.log(`  TEST RESULTS: ${passed} PASSED / ${failed} FAILED`);

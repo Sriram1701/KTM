@@ -2,6 +2,7 @@
 const express = require('express');
 const router = express.Router();
 const { db } = require('../config/database');
+const { syncAllRowsToFirestore } = require('../config/firestore');
 const { requireAuth, requirePermission } = require('../middleware/auth');
 const { logAudit } = require('../middleware/audit');
 
@@ -36,7 +37,7 @@ router.get('/', requireAuth, (req, res) => {
 });
 
 // POST /api/v1/versions (Publish New Release Notes - Admin only)
-router.post('/', requireAuth, requirePermission('manage_versions'), (req, res) => {
+router.post('/', requireAuth, requirePermission('manage_versions'), async (req, res) => {
   const { versionName, versionCode, releaseDate, releaseNotes, isCurrentProduction = 0, isCriticalUpdate = 0 } = req.body;
 
   if (!versionName || !versionCode || !releaseNotes) {
@@ -60,7 +61,9 @@ router.post('/', requireAuth, requirePermission('manage_versions'), (req, res) =
     isCriticalUpdate ? 1 : 0
   );
 
-  logAudit({
+  await syncAllRowsToFirestore(db, 'app_releases');
+
+  await logAudit({
     adminId: req.user.id,
     adminUsername: req.user.username,
     action: 'PUBLISH_APP_RELEASE',

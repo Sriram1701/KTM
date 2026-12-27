@@ -3,11 +3,12 @@ const express = require('express');
 const router = express.Router();
 const crypto = require('node:crypto');
 const { db } = require('../config/database');
+const { syncRowToFirestore } = require('../config/firestore');
 const { rateLimiter } = require('../middleware/rateLimit');
 const { requireAuth } = require('../middleware/auth');
 
 // POST /api/v1/telemetry/heartbeat (From mobile app with consent)
-router.post('/heartbeat', rateLimiter({ windowMs: 60000, maxRequests: 60, keyPrefix: 'telemetry_heartbeat' }), (req, res) => {
+router.post('/heartbeat', rateLimiter({ windowMs: 60000, maxRequests: 60, keyPrefix: 'telemetry_heartbeat' }), async (req, res) => {
   const {
     deviceId,
     appVersion,
@@ -44,6 +45,8 @@ router.post('/heartbeat', rateLimiter({ windowMs: 60000, maxRequests: 60, keyPre
       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, 1)
     `).run(hashedDeviceId, `anon-${crypto.randomBytes(4).toString('hex')}`, appVersion, osVersion || 'Unknown OS', deviceModel || 'Smartphone', manufacturer || 'Generic', now, now);
   }
+
+  await syncRowToFirestore(db, 'device_installations', hashedDeviceId);
 
   res.status(200).json({
     status: 'recorded',

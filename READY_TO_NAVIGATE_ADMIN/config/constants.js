@@ -21,6 +21,7 @@ module.exports = {
   ROLE_PERMISSIONS: {
     super_admin: [
       'view_dashboard',
+      'view_users',
       'manage_users',
       'delete_users',
       'view_analytics',
@@ -40,6 +41,7 @@ module.exports = {
     ],
     admin: [
       'view_dashboard',
+      'view_users',
       'manage_users',
       'view_analytics',
       'view_bugs',

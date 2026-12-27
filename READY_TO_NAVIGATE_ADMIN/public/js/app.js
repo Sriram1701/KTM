@@ -454,7 +454,7 @@
 
         ${m.backendStatus.isEphemeralServerless ? `
           <div style="background: rgba(255, 179, 0, 0.08); border: 1px solid rgba(255, 179, 0, 0.3); border-radius: var(--radius-lg); padding: 12px 16px; margin-bottom: 18px; font-size: 12px; color: #FFCC66;">
-            ⚠️ <strong>Ephemeral Serverless Storage:</strong> Vercel is currently using temporary <code>/tmp</code> SQLite storage that resets on cold restarts. Connect a cloud database (Turso or Postgres) in Vercel Storage to persist riders and reports permanently.
+            ⚠️ <strong>Ephemeral Serverless Storage:</strong> Vercel is currently using temporary <code>/tmp</code> SQLite storage that resets on cold restarts. Add <code>FIREBASE_SERVICE_ACCOUNT_JSON</code> in Vercel Environment Variables to persist riders and reports in Firebase Cloud Firestore.
           </div>
         ` : ''}
 

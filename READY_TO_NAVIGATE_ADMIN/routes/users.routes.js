@@ -3,12 +3,13 @@ const express = require('express');
 const router = express.Router();
 const crypto = require('node:crypto');
 const { db } = require('../config/database');
+const { syncRowToFirestore, deleteFirestoreDoc } = require('../config/firestore');
 const { requireAuth, requirePermission } = require('../middleware/auth');
 const { logAudit } = require('../middleware/audit');
 const { rateLimiter } = require('../middleware/rateLimit');
 
 // POST /api/v1/users/register (From mobile app with rider consent, or manual admin add)
-router.post('/register', rateLimiter({ windowMs: 60000, maxRequests: 30, keyPrefix: 'user_register' }), (req, res) => {
+router.post('/register', rateLimiter({ windowMs: 60000, maxRequests: 30, keyPrefix: 'user_register' }), async (req, res) => {
   const { id: providedId, riderName, email, phone, bikeModel, bikeNickname, appVersion = 'v1.0.0' } = req.body;
 
   if (!riderName || riderName.trim().length === 0) {
@@ -49,6 +50,8 @@ router.post('/register', rateLimiter({ windowMs: 60000, maxRequests: 30, keyPref
       existing.id
     );
 
+    await syncRowToFirestore(db, 'registered_riders', existing.id);
+
     return res.status(200).json({
       message: 'Rider profile synchronized successfully',
       riderId: existing.id
@@ -74,6 +77,8 @@ router.post('/register', rateLimiter({ windowMs: 60000, maxRequests: 30, keyPref
     now
   );
 
+  await syncRowToFirestore(db, 'registered_riders', id);
+
   res.status(201).json({
     message: 'Rider profile registered successfully',
     riderId: id
@@ -81,7 +86,7 @@ router.post('/register', rateLimiter({ windowMs: 60000, maxRequests: 30, keyPref
 });
 
 // PATCH /api/v1/users/:id (Edit Rider Profile / Toggle Active or Inactive Status)
-router.patch('/:id', requireAuth, requirePermission('manage_users'), (req, res) => {
+router.patch('/:id', requireAuth, requirePermission('manage_users'), async (req, res) => {
   const user = db.prepare('SELECT * FROM registered_riders WHERE id = ?').get(req.params.id);
   if (!user) {
     return res.status(404).json({ error: 'Rider account not found' });
@@ -120,7 +125,9 @@ router.patch('/:id', requireAuth, requirePermission('manage_users'), (req, res) 
     user.id
   );
 
-  logAudit({
+  await syncRowToFirestore(db, 'registered_riders', user.id);
+
+  await logAudit({
     adminId: req.user.id,
     adminUsername: req.user.username,
     action: 'USER_UPDATED',
@@ -188,7 +195,7 @@ router.get('/:id', requireAuth, requirePermission('view_users'), (req, res) => {
 });
 
 // POST /api/v1/users/:id/request-deletion (DPDP Act Deletion Workflow)
-router.post('/:id/request-deletion', requireAuth, requirePermission('delete_users'), (req, res) => {
+router.post('/:id/request-deletion', requireAuth, requirePermission('delete_users'), async (req, res) => {
   const user = db.prepare('SELECT * FROM registered_riders WHERE id = ?').get(req.params.id);
   if (!user) {
     return res.status(404).json({ error: 'Rider account not found' });
@@ -197,7 +204,9 @@ router.post('/:id/request-deletion', requireAuth, requirePermission('delete_user
   const now = new Date().toISOString();
   db.prepare("UPDATE registered_riders SET status = 'deletion_pending', deletion_requested_at = ? WHERE id = ?").run(now, user.id);
 
-  logAudit({
+  await syncRowToFirestore(db, 'registered_riders', user.id);
+
+  await logAudit({
     adminId: req.user.id,
     adminUsername: req.user.username,
     action: 'USER_DELETION_REQUESTED',
@@ -210,7 +219,7 @@ router.post('/:id/request-deletion', requireAuth, requirePermission('delete_user
 });
 
 // DELETE /api/v1/users/:id/purge (Permanent Deletion)
-router.delete('/:id/purge', requireAuth, requirePermission('delete_users'), (req, res) => {
+router.delete('/:id/purge', requireAuth, requirePermission('delete_users'), async (req, res) => {
   const user = db.prepare('SELECT * FROM registered_riders WHERE id = ?').get(req.params.id);
   if (!user) {
     return res.status(404).json({ error: 'Rider account not found' });
@@ -218,7 +227,9 @@ router.delete('/:id/purge', requireAuth, requirePermission('delete_users'), (req
 
   db.prepare('DELETE FROM registered_riders WHERE id = ?').run(user.id);
 
-  logAudit({
+  await deleteFirestoreDoc('registered_riders', user.id);
+
+  await logAudit({
     adminId: req.user.id,
     adminUsername: req.user.username,
     action: 'USER_PERMANENTLY_PURGED',

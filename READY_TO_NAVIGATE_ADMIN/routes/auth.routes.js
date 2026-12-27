@@ -3,6 +3,7 @@ const express = require('express');
 const router = express.Router();
 const crypto = require('node:crypto');
 const { db, hashPassword } = require('../config/database');
+const { syncRowToFirestore } = require('../config/firestore');
 const { STRICT_ADMIN_EMAIL, GOOGLE_CLIENT_ID } = require('../config/constants');
 const { createToken, requireAuth, requirePermission } = require('../middleware/auth');
 const { logAudit } = require('../middleware/audit');
@@ -166,7 +167,9 @@ router.post('/google', rateLimiter({ windowMs: 60000, maxRequests: 15, keyPrefix
     full_name: user.full_name
   });
 
-  logAudit({
+  await syncRowToFirestore(db, 'admin_users', user.id);
+
+  await logAudit({
     adminId: user.id,
     adminUsername: user.email,
     action: 'LOGIN_SUCCESS_GOOGLE',

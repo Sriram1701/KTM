@@ -2,6 +2,7 @@
 const express = require('express');
 const router = express.Router();
 const { db } = require('../config/database');
+const { syncRowToFirestore } = require('../config/firestore');
 const { requireAuth, requirePermission } = require('../middleware/auth');
 const { logAudit } = require('../middleware/audit');
 
@@ -43,7 +44,7 @@ router.get('/models', requireAuth, requirePermission('view_compatibility'), (req
 });
 
 // PATCH /api/v1/compatibility/models/:id (Admin Update Status)
-router.patch('/models/:id', requireAuth, requirePermission('view_compatibility'), (req, res) => {
+router.patch('/models/:id', requireAuth, requirePermission('view_compatibility'), async (req, res) => {
   const { compatibility_status } = req.body;
   const valid = ['Verified', 'Conditional', 'Testing Required', 'Unsupported'];
 
@@ -54,7 +55,9 @@ router.patch('/models/:id', requireAuth, requirePermission('view_compatibility')
   db.prepare('UPDATE bike_compatibility SET compatibility_status = ?, last_reported_at = ? WHERE id = ?')
     .run(compatibility_status, new Date().toISOString(), req.params.id);
 
-  logAudit({
+  await syncRowToFirestore(db, 'bike_compatibility', req.params.id);
+
+  await logAudit({
     adminId: req.user.id,
     adminUsername: req.user.username,
     action: 'UPDATE_BIKE_COMPATIBILITY_STATUS',

@@ -3,13 +3,14 @@ const express = require('express');
 const router = express.Router();
 const crypto = require('node:crypto');
 const { db } = require('../config/database');
+const { syncRowToFirestore } = require('../config/firestore');
 const { requireAuth, requirePermission } = require('../middleware/auth');
 const { logAudit } = require('../middleware/audit');
 const { sanitizeText } = require('../middleware/sanitize');
 const { rateLimiter } = require('../middleware/rateLimit');
 
 // POST /api/v1/errors/report (Ingestion from Flutter App)
-router.post('/report', rateLimiter({ windowMs: 60000, maxRequests: 60, keyPrefix: 'errors_report' }), (req, res) => {
+router.post('/report', rateLimiter({ windowMs: 60000, maxRequests: 60, keyPrefix: 'errors_report' }), async (req, res) => {
   const {
     category = 'unknown',
     errorMessage,
@@ -43,6 +44,8 @@ router.post('/report', rateLimiter({ windowMs: 60000, maxRequests: 60, keyPrefix
       WHERE error_id = ?
     `).run(now, appVersion, deviceModel, osVersion, existing.error_id);
 
+    await syncRowToFirestore(db, 'error_crash_reports', existing.error_id);
+
     return res.status(200).json({
       status: 'grouped',
       errorId: existing.error_id,
@@ -58,6 +61,8 @@ router.post('/report', rateLimiter({ windowMs: 60000, maxRequests: 60, keyPrefix
     INSERT INTO error_crash_reports (error_id, fingerprint, category, error_message, sanitized_stack_trace, severity, affected_module, app_version, device_model, os_version, occurrences, status, first_seen_at, last_seen_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'new', ?, ?)
   `).run(errorId, fingerprint, category, cleanMessage, cleanStackTrace, finalSeverity, affectedModule, appVersion, deviceModel, osVersion, now, now);
+
+  await syncRowToFirestore(db, 'error_crash_reports', errorId);
 
   res.status(201).json({
     status: 'recorded',
@@ -123,7 +128,7 @@ router.get('/:id', requireAuth, requirePermission('view_bugs'), (req, res) => {
 });
 
 // PATCH /api/v1/errors/:id (Status update, assignment, internal notes)
-router.patch('/:id', requireAuth, requirePermission('manage_bugs'), (req, res) => {
+router.patch('/:id', requireAuth, requirePermission('manage_bugs'), async (req, res) => {
   const { status, assigned_to, resolution_notes, severity } = req.body;
   const bug = db.prepare('SELECT * FROM error_crash_reports WHERE error_id = ?').get(req.params.id);
   if (!bug) {
@@ -141,7 +146,9 @@ router.patch('/:id', requireAuth, requirePermission('manage_bugs'), (req, res) =
     WHERE error_id = ?
   `).run(newStatus, newAssigned, newNotes, newSeverity, bug.error_id);
 
-  logAudit({
+  await syncRowToFirestore(db, 'error_crash_reports', bug.error_id);
+
+  await logAudit({
     adminId: req.user.id,
     adminUsername: req.user.username,
     action: 'UPDATE_BUG_REPORT',

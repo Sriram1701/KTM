@@ -3,7 +3,8 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('node:path');
-const { initDatabase } = require('./config/database');
+const { initDatabase, db } = require('./config/database');
+const { ensureFirestoreHydrated } = require('./config/firestore');
 const { PORT } = require('./config/constants');
 
 // Route imports
@@ -56,6 +57,14 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('X-XSS-Protection', '1; mode=block');
+  next();
+});
+
+// Hydrate SQLite from Firebase Firestore on cold start if configured
+app.use('/api/v1', async (req, res, next) => {
+  try {
+    await ensureFirestoreHydrated(db);
+  } catch (_) {}
   next();
 });
 

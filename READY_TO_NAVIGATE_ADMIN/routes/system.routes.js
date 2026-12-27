@@ -4,6 +4,7 @@ const router = express.Router();
 const fs = require('node:fs');
 const path = require('node:path');
 const { db, IS_SERVERLESS } = require('../config/database');
+const { getFirestoreStatus } = require('../config/firestore');
 const { requireAuth, requirePermission } = require('../middleware/auth');
 const { logAudit } = require('../middleware/audit');
 
@@ -21,28 +22,39 @@ router.get('/health', (req, res) => {
   }
   const latencyMs = Date.now() - start;
 
+  const fsStatus = getFirestoreStatus();
+  const isPersistentCloud = fsStatus.connected;
+  const isEphemeral = IS_SERVERLESS && !isPersistentCloud;
+
   res.json({
     status: dbStatus === 'HEALTHY' ? 'HEALTHY' : 'DEGRADED',
     timestamp: new Date().toISOString(),
     uptimeSeconds: Math.floor(process.uptime()),
     database: {
-      engine: IS_SERVERLESS
-        ? `node:sqlite (${process.version}, serverless /tmp)`
-        : `node:sqlite (${process.version}, local SQLite)`,
+      engine: isPersistentCloud
+        ? `Firebase Cloud Firestore + SQLite (${process.version})`
+        : (IS_SERVERLESS
+            ? `node:sqlite (${process.version}, serverless /tmp)`
+            : `node:sqlite (${process.version}, local SQLite)`),
       status: dbStatus,
-      isEphemeralServerless: IS_SERVERLESS,
+      isEphemeralServerless: isEphemeral,
+      firestoreConnected: isPersistentCloud,
       latencyMs,
       error: dbError
     },
     services: [
       { name: 'REST API Ingestion', status: 'HEALTHY', latencyMs: 2 },
       {
-        name: IS_SERVERLESS ? 'SQLite Storage (Serverless /tmp)' : 'SQLite Storage (Local File)',
+        name: isPersistentCloud
+          ? 'Firebase Cloud Firestore (Persistent)'
+          : (IS_SERVERLESS ? 'SQLite Storage (Serverless /tmp)' : 'SQLite Storage (Local File)'),
         status: dbStatus,
         latencyMs,
-        note: IS_SERVERLESS
-          ? 'Temporary /tmp storage resets on cold starts. Connect Turso or Postgres for persistent cloud storage.'
-          : 'Persisted to local admin_control_center.db'
+        note: isPersistentCloud
+          ? 'Synced with ready-to-navigate Cloud Firestore'
+          : (IS_SERVERLESS
+              ? 'Temporary /tmp storage resets on cold starts. Set FIREBASE_SERVICE_ACCOUNT_JSON in Vercel to persist.'
+              : 'Persisted to local admin_control_center.db')
       },
       { name: 'Authentication & Session Service', status: 'HEALTHY', latencyMs: 1 },
       { name: 'Diagnostic Ingestion Queue', status: 'HEALTHY', latencyMs: 1 },

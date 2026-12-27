@@ -3,13 +3,14 @@ const express = require('express');
 const router = express.Router();
 const crypto = require('node:crypto');
 const { db } = require('../config/database');
+const { syncRowToFirestore } = require('../config/firestore');
 const { requireAuth, requirePermission } = require('../middleware/auth');
 const { logAudit } = require('../middleware/audit');
 const { sanitizeText } = require('../middleware/sanitize');
 const { rateLimiter } = require('../middleware/rateLimit');
 
 // POST /api/v1/support/tickets (User submission from mobile app)
-router.post('/tickets', rateLimiter({ windowMs: 60000, maxRequests: 10, keyPrefix: 'support_submit' }), (req, res) => {
+router.post('/tickets', rateLimiter({ windowMs: 60000, maxRequests: 10, keyPrefix: 'support_submit' }), async (req, res) => {
   const {
     riderName,
     contactEmail,
@@ -51,6 +52,8 @@ router.post('/tickets', rateLimiter({ windowMs: 60000, maxRequests: 10, keyPrefi
     now,
     now
   );
+
+  await syncRowToFirestore(db, 'support_tickets', ticketId);
 
   res.status(201).json({
     status: 'created',
@@ -119,7 +122,7 @@ router.get('/tickets/:id', requireAuth, requirePermission('view_support'), (req,
 });
 
 // POST /api/v1/support/tickets/:id/replies (Add Real Reply / Internal Note)
-router.post('/tickets/:id/replies', requireAuth, requirePermission('manage_support'), (req, res) => {
+router.post('/tickets/:id/replies', requireAuth, requirePermission('manage_support'), async (req, res) => {
   const { message, is_internal_note = 0 } = req.body;
   if (!message || message.trim().length === 0) {
     return res.status(400).json({ error: 'Reply message cannot be empty' });
@@ -154,7 +157,10 @@ router.post('/tickets/:id/replies', requireAuth, requirePermission('manage_suppo
 
   db.prepare('UPDATE support_tickets SET updated_at = ?, status = ? WHERE ticket_id = ?').run(now, newStatus, ticket.ticket_id);
 
-  logAudit({
+  await syncRowToFirestore(db, 'ticket_replies', replyId);
+  await syncRowToFirestore(db, 'support_tickets', ticket.ticket_id);
+
+  await logAudit({
     adminId: req.user.id,
     adminUsername: req.user.username,
     action: is_internal_note ? 'ADD_TICKET_INTERNAL_NOTE' : 'REPLY_TO_TICKET',
@@ -171,7 +177,7 @@ router.post('/tickets/:id/replies', requireAuth, requirePermission('manage_suppo
 });
 
 // PATCH /api/v1/support/tickets/:id (Status / Assignment / Priority)
-router.patch('/tickets/:id', requireAuth, requirePermission('manage_support'), (req, res) => {
+router.patch('/tickets/:id', requireAuth, requirePermission('manage_support'), async (req, res) => {
   const { status, assigned_to, priority, internal_notes } = req.body;
   const ticket = db.prepare('SELECT * FROM support_tickets WHERE ticket_id = ?').get(req.params.id);
   if (!ticket) {
@@ -190,7 +196,9 @@ router.patch('/tickets/:id', requireAuth, requirePermission('manage_support'), (
     WHERE ticket_id = ?
   `).run(newStatus, newAssigned, newPriority, newNotes, now, ticket.ticket_id);
 
-  logAudit({
+  await syncRowToFirestore(db, 'support_tickets', ticket.ticket_id);
+
+  await logAudit({
     adminId: req.user.id,
     adminUsername: req.user.username,
     action: 'UPDATE_TICKET_STATUS',

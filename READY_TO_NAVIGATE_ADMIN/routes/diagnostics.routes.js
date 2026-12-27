@@ -3,6 +3,7 @@ const express = require('express');
 const router = express.Router();
 const crypto = require('node:crypto');
 const { db } = require('../config/database');
+const { syncRowToFirestore } = require('../config/firestore');
 const { requireAuth, requirePermission } = require('../middleware/auth');
 const { logAudit } = require('../middleware/audit');
 const { sanitizeObject } = require('../middleware/sanitize');
@@ -122,7 +123,7 @@ function detectRecurringProblems(report, rawData) {
 }
 
 // POST /api/v1/diagnostics/submit (Ingestion from Flutter App with Explicit Consent)
-router.post('/submit', rateLimiter({ windowMs: 60000, maxRequests: 30, keyPrefix: 'diag_submit' }), (req, res) => {
+router.post('/submit', rateLimiter({ windowMs: 60000, maxRequests: 30, keyPrefix: 'diag_submit' }), async (req, res) => {
   const {
     appId,
     deviceId,
@@ -246,6 +247,9 @@ router.post('/submit', rateLimiter({ windowMs: 60000, maxRequests: 30, keyPrefix
   } catch (err) {
     // Rider tracking fallback
   }
+
+  await syncRowToFirestore(db, 'diagnostic_reports', reportId);
+  await syncRowToFirestore(db, 'registered_riders', effectiveAppId);
 
   res.status(201).json({
     status: 'Submitted Successfully',
@@ -387,7 +391,7 @@ router.get('/:id', requireAuth, requirePermission('view_diagnostics'), (req, res
 });
 
 // PATCH /api/v1/diagnostics/:id (Update Status / Resolution Notes)
-router.patch('/:id', requireAuth, requirePermission('manage_diagnostics'), (req, res) => {
+router.patch('/:id', requireAuth, requirePermission('manage_diagnostics'), async (req, res) => {
   const { status, assigned_to, resolution_notes } = req.body;
   const report = db.prepare('SELECT * FROM diagnostic_reports WHERE report_id = ?').get(req.params.id);
   if (!report) {
@@ -405,7 +409,9 @@ router.patch('/:id', requireAuth, requirePermission('manage_diagnostics'), (req,
     WHERE report_id = ?
   `).run(newDbStatus, newAssigned, newNotes, now, report.report_id);
 
-  logAudit({
+  await syncRowToFirestore(db, 'diagnostic_reports', report.report_id);
+
+  await logAudit({
     adminId: req.user.id,
     adminUsername: req.user.username,
     action: 'UPDATE_DIAGNOSTIC_REPORT',
